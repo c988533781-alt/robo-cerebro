@@ -2,7 +2,7 @@
 
 Cérebro do robô rodando no celular (moto g05), com a IA pela nuvem (Groq grátis ou Claude) e um ESP32 como corpo.
 
-**Etapa atual: 3 — Voz e câmera ✅**
+**Etapa atual: 4 — Memória ✅**
 
 ## Arquivos
 
@@ -13,6 +13,7 @@ robo-cerebro/
 ├── js/olhos.js     → desenho e animação dos olhos + lista de emoções
 ├── js/config.js    → guarda nome, chaves e modelos SÓ no aparelho
 ├── js/cerebro.js   → conversa com a IA (Groq ou Claude), com foto quando a câmera está ligada
+├── js/memoria.js   → memória: fatos que ele aprende + conversa guardada no aparelho
 ├── js/voz.js       → ouvir (microfone) e falar (voz do celular)
 ├── js/camera.js    → câmera do celular e foto para a IA
 ├── js/main.js      → programa principal (conversa, toques, tela cheia, configurações)
@@ -31,6 +32,7 @@ robo-cerebro/
 - **📷 Câmera**: liga a câmera da frente. Aparece uma miniatura no canto. Com ela ligada, cada mensagem leva uma foto e a IA comenta o que vê.
   Se você perguntar "o que você está vendo?" com a câmera desligada, ele liga sozinho.
 - **Modo conversa** (na engrenagem): depois de responder, ele já volta a ouvir. Diga "tchau" para parar.
+- **🧠 Memória**: quando você conta algo importante (nome, idade, gostos), ele guarda e mostra "💾 Vou lembrar disso". Ele também lembra da conversa mesmo se você fechar e abrir a página. Na engrenagem, em **O que eu lembro**, dá para apagar um item (✕) ou **Esquecer tudo**. "Conversa nova" limpa só a conversa; os fatos continuam. Tudo fica só neste aparelho.
 - **Engrenagem ⚙**: nome do robô, quem pensa (Groq ou Claude), chave, modelo, falar em voz alta, modo conversa, câmera da frente/de trás, conversa nova, apagar chave
 
 ### Permissões no celular
@@ -101,6 +103,8 @@ robo.piscar()          // pisca
 robo.falar('Oi!')      // manda uma mensagem para a IA
 robo.ouvir()           // liga o microfone
 robo.dizer('Olá')      // fala em voz alta, sem perguntar à IA
+robo.memoria()         // lista o que ele lembra
+robo.lembrar('Gosto de dinossauros')  // ensina um fato direto
 ```
 
 ## Criar uma emoção nova
@@ -113,6 +117,6 @@ Depois coloque o nome bonito em `NOMES_EMOCOES`.
 - [x] 1. Olhos animados
 - [x] 2. Conversa por texto com a IA (Groq ou Claude)
 - [x] 3. Voz (ouvir e falar) e câmera
-- [ ] 4. Memória do robô
+- [x] 4. Memória do robô
 - [ ] 5. ESP32 + Bluetooth (olhos reagem ao sensor)
 - [ ] 6. Mecânica

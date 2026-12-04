@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#000000">
   <meta name="mobile-web-app-capable" content="yes">
   <title>Robô — Cérebro</title>
-  <link rel="stylesheet" href="css/style.css?v=33">
+  <link rel="stylesheet" href="css/style.css?v=40">
 </head>
 <body>
   <!-- Área do rosto -->
@@ -84,6 +84,12 @@
         </select>
       </label>
 
+      <h3>🧠 O que eu lembro</h3>
+      <ul id="cfgMemoriaLista"></ul>
+      <div class="botoes">
+        <button id="cfgEsquecerTudo" type="button" class="perigo">Esquecer tudo</button>
+      </div>
+
       <div class="botoes">
         <button id="cfgSalvar" type="button" class="principal">Salvar</button>
         <button id="cfgFechar" type="button">Fechar</button>
@@ -98,16 +104,17 @@
         <button id="cfgTestar" type="button" class="principal">🔧 Testar tudo</button>
       </div>
       <pre id="cfgRelatorio" hidden></pre>
-      <p class="aviso versao">Versão 3.3 (25/11)</p>
+      <p class="aviso versao">Versão 4.0 (memória)</p>
     </div>
   </div>
 
   <!-- Ordem importa: olhos → configurações → cérebro → programa principal -->
-  <script src="js/olhos.js?v=33"></script>
-  <script src="js/config.js?v=33"></script>
-  <script src="js/cerebro.js?v=33"></script>
-  <script src="js/voz.js?v=33"></script>
-  <script src="js/camera.js?v=33"></script>
-  <script src="js/main.js?v=33"></script>
+  <script src="js/olhos.js?v=40"></script>
+  <script src="js/config.js?v=40"></script>
+  <script src="js/memoria.js?v=40"></script>
+  <script src="js/cerebro.js?v=40"></script>
+  <script src="js/voz.js?v=40"></script>
+  <script src="js/camera.js?v=40"></script>
+  <script src="js/main.js?v=40"></script>
 </body>
 </html>

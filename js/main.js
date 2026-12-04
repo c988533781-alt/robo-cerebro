@@ -4,13 +4,14 @@
  * Etapa 1: olhos ✅
  * Etapa 2: conversa por texto com a IA (Groq grátis ou Claude) ✅
  * Etapa 3: voz (ouvir e falar) e câmera ✅
- * Próximas: memória e Bluetooth (ESP32).
+ * Etapa 4: memória (fatos + conversa guardados no aparelho) ✅
+ * Próximas: Bluetooth (ESP32) e mecânica.
  */
 
 // ---------------------------------------------------------------------------
 // Guarda os últimos erros do programa (aparecem no "Testar tudo")
 // ---------------------------------------------------------------------------
-const VERSAO = '3.3 (25/11)';
+const VERSAO = '4.0 (memória)';
 const errosRecentes = [];
 function anotarErro(texto) {
   errosRecentes.push(new Date().toLocaleTimeString('pt-BR') + ' — ' + texto);
@@ -50,7 +51,8 @@ const cfgCamera = document.getElementById('cfgCamera');
 const olhos = new Olhos(canvas, { cor: '#5ff3ff' });
 
 let config = carregarConfig();
-const cerebro = new Cerebro(() => config);
+const memoria = new Memoria();
+const cerebro = new Cerebro(() => config, memoria);
 const ouvido = new Ouvido();
 const voz = new Voz();
 const aplicarVoz = () => voz.configurar({ nome: config.vozNome, velocidade: config.vozVelocidade, tom: config.vozTom });
@@ -147,6 +149,10 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
     olhos.olharLivremente();
     mudarEmocao(r.emocao, false);
     mostrarFala(resposta);
+    if (r.lembrou?.length) {
+      mostrarLegenda('💾 Vou lembrar disso');
+      atualizarListaMemoria();
+    }
   } catch (erro) {
     console.warn(erro);
     anotarErro('Conversa: ' + (erro.message || erro) + (erro.detalhe ? ` (${erro.detalhe})` : ''));
@@ -419,6 +425,7 @@ function abrirPainel(aviso = '') {
   cfgModoConversa.checked = config.modoConversa;
   cfgCamera.value = config.camera;
   mostrarProvedor();
+  atualizarListaMemoria();
   if (aviso) {
     pedidoTesteClaude++;   // não deixa o teste automático apagar o aviso
     cfgStatus.textContent = '⚠ ' + aviso;
@@ -482,6 +489,39 @@ document.getElementById('cfgSalvar').addEventListener('click', () => {
   } else {
     cfgStatus.textContent = '⚠ Não consegui salvar neste navegador.';
   }
+});
+
+// ---------------------------------------------------------------------------
+// 🧠 Memória: ver e apagar o que o robô lembra
+// ---------------------------------------------------------------------------
+const cfgMemoriaLista = document.getElementById('cfgMemoriaLista');
+
+function atualizarListaMemoria() {
+  cfgMemoriaLista.textContent = '';
+  if (!memoria.fatos.length) {
+    const vazio = document.createElement('li');
+    vazio.className = 'vazio';
+    vazio.textContent = 'Ainda não lembro de nada. Converse comigo!';
+    cfgMemoriaLista.append(vazio);
+    return;
+  }
+  memoria.fatos.forEach((fato, i) => {
+    const li = document.createElement('li');
+    const texto = document.createElement('span');
+    texto.textContent = fato.texto;
+    const apagar = document.createElement('button');
+    apagar.type = 'button';
+    apagar.textContent = '✕';
+    apagar.setAttribute('aria-label', 'Esquecer isto');
+    apagar.addEventListener('click', () => { memoria.esquecer(i); atualizarListaMemoria(); });
+    li.append(texto, apagar);
+    cfgMemoriaLista.append(li);
+  });
+}
+
+document.getElementById('cfgEsquecerTudo').addEventListener('click', () => {
+  memoria.esquecerTudo();
+  atualizarListaMemoria();
 });
 
 document.getElementById('cfgApagarChave').addEventListener('click', () => {
@@ -648,6 +688,8 @@ window.robo = {
   ouvir: () => comecarAOuvir(),
   dizer: (texto) => voz.falar(texto, { aoComecar: () => olhos.setFalando(true), aoTerminar: () => olhos.setFalando(false) }),
   emocoes: ordem,
+  memoria: () => memoria.fatos.map((f) => f.texto),
+  lembrar: (texto) => { memoria.lembrar(texto); atualizarListaMemoria(); },
 };
 
 // Se ainda não tem chave, avisa logo de cara

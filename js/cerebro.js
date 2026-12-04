@@ -19,18 +19,22 @@ class ErroRobo extends Error {
 
 class Cerebro {
   /** @param obterConfig função que devolve a configuração atual */
-  constructor(obterConfig) {
+  constructor(obterConfig, memoria = null) {
     this.obterConfig = obterConfig;
-    this.historico = [];
+    this.memoria = memoria;   // a memória de longo prazo (pode ser null, como no teste)
+    this.historico = memoria ? [...memoria.conversa] : [];
+    this._cortarHistorico();
   }
 
   /** Esquece a conversa atual e começa do zero */
   limpar() {
     this.historico = [];
+    if (this.memoria) this.memoria.limparConversa();   // os fatos continuam guardados
   }
 
   /** A "personalidade" que a IA recebe em toda conversa */
   _instrucoes(nome) {
+    const fatos = this.memoria ? this.memoria.paraInstrucoes() : '';
     // Emoções que a IA pode escolher (tiramos "ouvindo", que é só um estado do robô)
     const emocoes = Object.keys(EMOCOES).filter((e) => e !== 'ouvindo');
     return [
@@ -46,6 +50,15 @@ class Cerebro {
       '- Se uma criança estiver falando com você, use palavras simples e seja paciente.',
       '- Às vezes a mensagem vem com uma foto da sua câmera: é o que você está vendo agora.',
       '  Comente o que vê de forma curta e natural, e nunca invente o que não aparece na foto.',
+      '',
+      'Memória:',
+      '- Quando aprender algo importante e duradouro (nome de alguém, idade, gosto, rotina, pedido para lembrar),',
+      '  acrescente no FINAL da resposta [lembrar: fato curto em uma frase]. Pode usar mais de um.',
+      '- Não anote bobagens passageiras, nem algo que já está na lista abaixo.',
+      '- Use o que você lembra de forma natural, sem listar tudo de uma vez.',
+      fatos
+        ? `\nO que você já sabe (guardado na sua memória):\n${fatos}`
+        : '\nVocê ainda não guardou nada na memória.',
     ].join('\n');
   }
 
@@ -82,7 +95,17 @@ class Cerebro {
     if (foto) this.historico[this.historico.length - 1].content += ' (mandei uma foto da câmera)';
     this.historico.push({ role: 'assistant', content: bruto });
     this._cortarHistorico();
-    return interpretarResposta(bruto);
+
+    // Separa o que ele quer lembrar do que ele vai falar
+    const { texto: semLembrancas, fatos } = extrairLembrancas(bruto);
+    const lembrou = this.memoria ? fatos.filter((f) => this.memoria.lembrar(f)) : [];
+    // No histórico fica só o que foi falado (sem as etiquetas de memória)
+    this.historico[this.historico.length - 1].content = semLembrancas || bruto;
+    if (this.memoria) this.memoria.guardarConversa(this.historico);
+
+    const r = interpretarResposta(semLembrancas || bruto);
+    r.lembrou = lembrou;
+    return r;
   }
 
   // ---------------- Groq (grátis) ----------------
