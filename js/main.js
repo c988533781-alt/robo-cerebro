@@ -4,13 +4,14 @@
  * Etapa 1: olhos ✅
  * Etapa 2: conversa por texto com a IA (Groq grátis ou Claude) ✅
  * Etapa 3: voz (ouvir e falar) e câmera ✅
- * Próximas: memória e Bluetooth (ESP32).
+ * Etapa 4: virou aplicativo instalável (PWA) ✅
+ * Próximas: memória de longo prazo, voz ElevenLabs e Bluetooth (ESP32).
  */
 
 // ---------------------------------------------------------------------------
 // Guarda os últimos erros do programa (aparecem no "Testar tudo")
 // ---------------------------------------------------------------------------
-const VERSAO = '3.3 (25/11)';
+const VERSAO = '3.4 (07/12)';
 const errosRecentes = [];
 function anotarErro(texto) {
   errosRecentes.push(new Date().toLocaleTimeString('pt-BR') + ' — ' + texto);
@@ -653,4 +654,13 @@ window.robo = {
 // Se ainda não tem chave, avisa logo de cara
 if (!config.chaves[config.provedor]) {
   setTimeout(() => mostrarFala('Oi! Toque na engrenagem ⚙ para colocar a chave da IA.'), 800);
+}
+
+// ---------------------------------------------------------------------------
+// Aplicativo: liga o "ajudante" (sw.js) que deixa o robô ser instalado
+// ---------------------------------------------------------------------------
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch((e) => anotarErro('App: ' + e.message));
+  });
 }
