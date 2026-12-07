@@ -318,6 +318,13 @@ function interpretarResposta(bruto) {
     lembrar.push(nota.trim());
     return '';
   });
+  // Gestos do corpo, ex.: [gesto: sim]
+  const gestos = [];
+  bruto = bruto.replace(/\[\s*gesto\s*:\s*([^\]]+)\]/gi, (_, g) => {
+    g = g.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (['sim', 'nao', 'danca'].includes(g)) gestos.push(g);
+    return '';
+  });
   const achou = bruto.match(/^\s*\[([a-zA-ZÀ-ú]+)\]\s*/);
   let emocao = 'neutro';
   let texto = bruto;
@@ -328,7 +335,7 @@ function interpretarResposta(bruto) {
   }
   // Limpa sobras de formatação, caso apareçam
   texto = texto.replace(/[*_#`]/g, '').replace(/\s{2,}/g, ' ').trim();
-  return { emocao, texto, lembrar };
+  return { emocao, texto, lembrar, gestos };
 }
 
 /** Testa a chave do Claude com uma mensagem bem curtinha (custa quase nada) */

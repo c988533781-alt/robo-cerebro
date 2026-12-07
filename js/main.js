@@ -6,13 +6,14 @@
  * Etapa 3: voz (ouvir e falar) e câmera ✅
  * Etapa 4: virou aplicativo instalável (PWA) ✅
  * Etapa 5: memória de longo prazo, separada por pessoa ✅
- * Próximas: voz ElevenLabs e Bluetooth (ESP32).
+ * Etapa 6: corpo no ESP32 pelo Bluetooth (código pronto, esperando as peças) ✅
+ * Próximas: voz ElevenLabs e motores.
  */
 
 // ---------------------------------------------------------------------------
 // Guarda os últimos erros do programa (aparecem no "Testar tudo")
 // ---------------------------------------------------------------------------
-const VERSAO = '4.0 (07/12)';
+const VERSAO = '4.1 (07/12)';
 const errosRecentes = [];
 function anotarErro(texto) {
   errosRecentes.push(new Date().toLocaleTimeString('pt-BR') + ' — ' + texto);
@@ -51,9 +52,16 @@ const cfgCamera = document.getElementById('cfgCamera');
 // ---------------------------------------------------------------------------
 const olhos = new Olhos(canvas, { cor: '#5ff3ff' });
 
+// O corpo (ESP32) acompanha tudo o que os olhos fazem: emoção e boca falando
+const corpo = new Corpo();
+const _setEmocao = olhos.setEmocao.bind(olhos);
+olhos.setEmocao = (nome) => { _setEmocao(nome); corpo.enviar('emocao', nome); };
+const _setFalando = olhos.setFalando.bind(olhos);
+olhos.setFalando = (ligado) => { _setFalando(ligado); corpo.enviar('falando', ligado ? '1' : '0'); };
+
 let config = carregarConfig();
 const memoria = new Memoria();
-const cerebro = new Cerebro(() => config, () => memoria.paraIA());
+const cerebro = new Cerebro(() => config, () => [memoria.paraIA(), corpoParaIA()].filter(Boolean).join('\n\n'));
 const ouvido = new Ouvido();
 const voz = new Voz();
 const aplicarVoz = () => voz.configurar({ nome: config.vozNome, velocidade: config.vozVelocidade, tom: config.vozTom });
@@ -151,6 +159,7 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
     let anotou = false;
     for (const nota of r.lembrar) if (memoria.lembrar(nota)) anotou = true;
     if (memoria.atual) { mensagensDesdeResumo++; agendarResumo(); }
+    for (const g of r.gestos) corpo.enviar('gesto', g);
     olhos.olharLivremente();
     mudarEmocao(r.emocao, false);
     mostrarFala(resposta);
@@ -563,11 +572,14 @@ document.getElementById('cfgTestar').addEventListener('click', async (ev) => {
   // 3) Ouvido
   escrever(`\nMicrofone (reconhecimento de voz): ${ouvido.suportado ? 'disponível ✔' : 'NÃO disponível neste navegador ✖'}`);
 
-  // 4) Memória
+  // 4) Corpo
+  escrever(`\nCorpo (ESP32): ${!corpo.suportado ? 'este navegador não tem Bluetooth ✖' : corpo.conectado ? 'conectado ✔' + (distancia !== null ? ` (sensor: ${distancia} mm)` : '') : 'não conectado'}`);
+
+  // 5) Memória
   escrever(`\nMemória: ${memoria.pessoas.length} pessoa(s) cadastrada(s)${memoria.temSenha ? ', com senha ✔' : ', sem senha ainda'}`);
   escrever(`Falando agora: ${memoria.atual ? memoria.atual.nome : 'visitante (sem memória)'}`);
 
-  // 5) Erros que aconteceram antes
+  // 6) Erros que aconteceram antes
   escrever('\nÚltimos erros:');
   escrever(errosRecentes.length ? errosRecentes.map((e) => '• ' + e).join('\n') : '• nenhum');
   escrever('\nTire um print desta tela e mande para o Claude.');
@@ -871,6 +883,70 @@ document.getElementById('memFechar2').addEventListener('click', fecharMemoria);
 document.getElementById('cfgMemoria').addEventListener('click', () => { fecharPainel(); abrirMemoria(); });
 
 // ---------------------------------------------------------------------------
+// 🤖 Corpo (ESP32 pelo Bluetooth)
+// ---------------------------------------------------------------------------
+const cfgCorpo = document.getElementById('cfgCorpo');
+let distancia = null;   // última distância do sensor, em milímetros
+
+/** Regras do corpo para a IA (só quando o corpo está ligado) */
+function corpoParaIA() {
+  if (!corpo.conectado) return '';
+  const linhas = [
+    'Seu corpo:',
+    '- Agora você tem um corpo de verdade, com uma cabeça que mexe.',
+    '- Quando combinar, coloque no final da resposta um gesto: [gesto: sim] (balança a cabeça dizendo sim),',
+    '  [gesto: nao] (balança dizendo não) ou [gesto: danca] (dancinha). No máximo um gesto por resposta.',
+  ];
+  if (distancia !== null) linhas.push(`- Seu sensor vê algo a ${Math.round(distancia / 10)} cm de você.`);
+  return linhas.join('\n');
+}
+
+function atualizarBotaoCorpo() {
+  cfgCorpo.textContent = corpo.conectado ? '🔌 Desconectar o corpo' : '🔗 Conectar o corpo (Bluetooth)';
+}
+
+corpo.aoMudar = (ligado) => {
+  atualizarBotaoCorpo();
+  if (!ligado) { distancia = null; mostrarFala('Perdi o contato com o meu corpo...'); }
+};
+
+corpo.aoReceber = (msg) => {
+  const [nome, valor] = msg.split(':');
+  if (nome === 'ola') {
+    mudarEmocao('feliz', false);
+    mostrarFala('Oba! Ganhei um corpo!');
+    corpo.enviar('emocao', 'feliz');
+    voltarAoNeutroDepois(3);
+  } else if (nome === 'dist') {
+    distancia = Number(valor);
+  } else if (nome === 'perto') {
+    // Alguém chegou perto: ele se surpreende (se não estiver ocupado)
+    if (!ocupado && !ouvido.ativo && !voz.falando) {
+      mudarEmocao('surpreso', false);
+      olhos.piscar();
+      voltarAoNeutroDepois(2);
+    }
+  } else if (nome === 'botao') {
+    // Botão do corpo = falar com o robô
+    comecarAOuvir();
+  } else if (nome === 'sensor') {
+    anotarErro('Corpo: sensor de distância ' + valor);
+  }
+};
+
+cfgCorpo.addEventListener('click', async () => {
+  if (corpo.conectado) { corpo.desconectar(); return; }
+  try {
+    cfgStatus.textContent = 'Procurando o corpo...';
+    await corpo.conectar();
+    cfgStatus.textContent = 'Corpo conectado ✔';
+  } catch (e) {
+    // Fechar a lista sem escolher nada também cai aqui
+    cfgStatus.textContent = /cancel/i.test(e.message) ? '' : '⚠ ' + (e.message || 'Não consegui conectar.');
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Tela cheia + tela sempre ligada (só funciona depois de um toque do usuário)
 // ---------------------------------------------------------------------------
 let travaTela = null;
@@ -953,6 +1029,7 @@ window.robo = {
   ouvir: () => comecarAOuvir(),
   dizer: (texto) => voz.falar(texto, { aoComecar: () => olhos.setFalando(true), aoTerminar: () => olhos.setFalando(false) }),
   emocoes: ordem,
+  corpo: (nome, valor) => corpo.enviar(nome, valor),   // ex.: robo.corpo('gesto', 'danca')
 };
 
 // Se ainda não tem chave, avisa logo de cara
