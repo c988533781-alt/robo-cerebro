@@ -12,6 +12,9 @@
  *   - Um filtro impede que senhas, documentos e números longos sejam gravados.
  *   - Ver, apagar e cadastrar pessoas exige a senha da memória.
  *   - A cópia de segurança (backup) sai criptografada com essa senha.
+ *   - O backup automático no cartão SD do corpo também sai trancado com a mesma senha:
+ *     guardamos no celular só a "chave" já calculada, para não precisar digitar a senha todo dia.
+ *     Para abrir a cópia em outro aparelho, basta a senha.
  */
 
 const MEMORIA_CHAVE_ARMAZENAMENTO = 'robo.memoria';
@@ -59,7 +62,13 @@ function pareceSensivel(texto) {
 // ---------------------------------------------------------------------------
 // Ajudantes de criptografia (Web Crypto, que já vem no navegador)
 // ---------------------------------------------------------------------------
-const paraBase64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+function paraBase64(bytes) {
+  const b = new Uint8Array(bytes);
+  let texto = '';
+  // Em pedaços, porque arquivos grandes estouram o limite do fromCharCode
+  for (let i = 0; i < b.length; i += 8192) texto += String.fromCharCode(...b.subarray(i, i + 8192));
+  return btoa(texto);
+}
 const deBase64 = (texto) => Uint8Array.from(atob(texto), (c) => c.charCodeAt(0));
 
 /** Transforma a senha numa chave forte (PBKDF2: demora de propósito, para dificultar adivinhar) */
@@ -67,7 +76,21 @@ async function chaveDaSenha(senha, sal, uso) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey', 'deriveBits']);
   const params = { name: 'PBKDF2', salt: sal, iterations: 200000, hash: 'SHA-256' };
   if (uso === 'conferir') return crypto.subtle.deriveBits(params, base, 256);
-  return crypto.subtle.deriveKey(params, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  // 'guardar' = a chave pode ser copiada (para o backup automático)
+  return crypto.subtle.deriveKey(params, base, { name: 'AES-GCM', length: 256 }, uso === 'guardar', ['encrypt', 'decrypt']);
+}
+
+/** Tranca um texto com uma chave AES. Devolve o pacote no formato do backup. */
+async function trancar(texto, chave, sal) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const trancado = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, chave, new TextEncoder().encode(texto));
+  return JSON.stringify({
+    formato: 'robo-memoria-v1',
+    criadoEm: new Date().toISOString(),
+    sal: paraBase64(sal),
+    iv: paraBase64(iv),
+    dados: paraBase64(trancado),
+  });
 }
 
 class Memoria {
@@ -80,11 +103,11 @@ class Memoria {
   _carregar() {
     try {
       const d = JSON.parse(localStorage.getItem(MEMORIA_CHAVE_ARMAZENAMENTO) || 'null');
-      if (d && Array.isArray(d.pessoas)) return { senha: d.senha || null, pessoas: d.pessoas };
+      if (d && Array.isArray(d.pessoas)) return { senha: d.senha || null, chaveBackup: d.chaveBackup || null, pessoas: d.pessoas };
     } catch (e) {
       console.warn('Não consegui ler a memória:', e);
     }
-    return { senha: null, pessoas: [] };
+    return { senha: null, chaveBackup: null, pessoas: [] };
   }
 
   _salvar() {
@@ -270,30 +293,42 @@ class Memoria {
     const sal = crypto.getRandomValues(new Uint8Array(16));
     const hash = await chaveDaSenha(senha, sal, 'conferir');
     this.dados.senha = { sal: paraBase64(sal), hash: paraBase64(hash) };
+    await this._prepararChaveBackup(senha);
     return this._salvar();
   }
 
   async conferirSenha(senha) {
     if (!this.dados.senha) return false;
     const hash = await chaveDaSenha(senha, deBase64(this.dados.senha.sal), 'conferir');
-    return paraBase64(hash) === this.dados.senha.hash;
+    const certa = paraBase64(hash) === this.dados.senha.hash;
+    if (certa && !this.dados.chaveBackup) { await this._prepararChaveBackup(senha); this._salvar(); }
+    return certa;
+  }
+
+  /** Calcula a chave do backup automático a partir da senha (uma vez só) */
+  async _prepararChaveBackup(senha) {
+    const sal = crypto.getRandomValues(new Uint8Array(16));
+    const chave = await chaveDaSenha(senha, sal, 'guardar');
+    const bruta = await crypto.subtle.exportKey('raw', chave);
+    this.dados.chaveBackup = { sal: paraBase64(sal), chave: paraBase64(bruta) };
+  }
+
+  /** true se já dá para fazer backup sem digitar a senha */
+  get podeBackupAutomatico() { return !!this.dados.chaveBackup; }
+
+  /** O backup trancado, sem pedir a senha (usa a chave guardada). Abre com a senha normal. */
+  async exportarAutomatico() {
+    if (!this.dados.chaveBackup) throw new Error('Abra o painel da memória com a senha uma vez.');
+    const chave = await crypto.subtle.importKey('raw', deBase64(this.dados.chaveBackup.chave), 'AES-GCM', false, ['encrypt']);
+    return trancar(JSON.stringify({ pessoas: this.dados.pessoas }), chave, deBase64(this.dados.chaveBackup.sal));
   }
 
   // ---------------- Cópia de segurança (backup) criptografada ----------------
   /** Devolve o conteúdo do arquivo de backup, trancado com a senha */
   async exportar(senha) {
     const sal = crypto.getRandomValues(new Uint8Array(16));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
     const chave = await chaveDaSenha(senha, sal, 'trancar');
-    const conteudo = new TextEncoder().encode(JSON.stringify({ pessoas: this.dados.pessoas }));
-    const trancado = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, chave, conteudo);
-    return JSON.stringify({
-      formato: 'robo-memoria-v1',
-      criadoEm: new Date().toISOString(),
-      sal: paraBase64(sal),
-      iv: paraBase64(iv),
-      dados: paraBase64(trancado),
-    });
+    return trancar(JSON.stringify({ pessoas: this.dados.pessoas }), chave, sal);
   }
 
   /** Abre um backup com a senha e substitui a memória atual. Devolve quantas pessoas vieram. */

@@ -25,8 +25,23 @@ O celular conversa com ele pelo Bluetooth, usando o arquivo `js/corpo.js` do rob
 | **Servo SG90** (opcional) | fio laranja (sinal) | **GPIO 10** |
 | | fio vermelho (+) | **5V** (pino "5V" da placa) |
 | | fio marrom (−) | **GND** |
+| **Módulo micro SD** (opcional) | VCC | **5V** (se o módulo tiver o regulador, o "AMS1117"; se não tiver, **3V3**) |
+| | GND | **GND** |
+| | MISO | **GPIO 13** |
+| | MOSI | **GPIO 11** |
+| | SCK | **GPIO 12** |
+| | CS | **GPIO 14** |
 
-O sensor e o servo são opcionais: sem eles, o resto funciona normalmente.
+O sensor, o servo e o cartão são opcionais: sem eles, o resto funciona normalmente.
+
+## Backup da memória no cartão SD
+
+- O cartão precisa estar em **FAT32** (cartões de até 32 GB já vêm assim).
+- Quando o celular conecta no corpo, ele confere se o último backup tem mais de 20 horas. Se tiver, manda a memória
+  **já trancada com a sua senha** para o cartão. O ESP32 só guarda: ele não consegue ler o que está dentro.
+- Os arquivos ficam na pasta **`/robo`** do cartão, com o nome `memoria-AAAA-MM-DD.robo`. Ficam os últimos 30 dias.
+- Para recuperar: coloque o cartão no computador ou no celular, e no app do robô use
+  **🧠 Família e memória → 📂 Carregar cópia** com a sua senha.
 
 ## O que as luzes querem dizer
 

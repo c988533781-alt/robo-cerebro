@@ -369,3 +369,13 @@ body {
 .cartao-pessoa summary { cursor: pointer; color: #9fc5ca; font-size: 14px; margin-top: 8px; }
 
 .sobreposicao [hidden] { display: none !important; }
+
+/* ---------- Dança: o rosto pula e balança no ritmo (0,4 s por passo) ---------- */
+#rosto.dancando { animation: dancinha 0.8s ease-in-out infinite; }
+@keyframes dancinha {
+  0%   { transform: translateY(0) rotate(0deg); }
+  25%  { transform: translateY(-4%) rotate(-6deg); }
+  50%  { transform: translateY(0) rotate(0deg); }
+  75%  { transform: translateY(-4%) rotate(6deg); }
+  100% { transform: translateY(0) rotate(0deg); }
+}

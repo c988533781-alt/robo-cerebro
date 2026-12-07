@@ -10,7 +10,7 @@
  * passam direto, nunca são guardadas.
  */
 
-const CACHE = 'robo-v4';
+const CACHE = 'robo-v5';
 
 const ARQUIVOS = [
   './',
@@ -23,6 +23,7 @@ const ARQUIVOS = [
   './js/cerebro.js',
   './js/voz.js',
   './js/corpo.js',
+  './js/danca.js',
   './js/camera.js',
   './js/main.js',
   './icones/icone-192.png',

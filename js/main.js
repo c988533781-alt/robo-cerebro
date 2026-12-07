@@ -8,13 +8,14 @@
  * Etapa 5: memória de longo prazo, separada por pessoa ✅
  * Etapa 6: corpo no ESP32 pelo Bluetooth (código pronto, esperando as peças) ✅
  * Etapa 7: assistente pessoal (busca na memória, "anota isso" e lembretes) ✅
+ * Etapa 8: dança com música e backup automático no cartão SD do corpo ✅
  * Próximas: voz ElevenLabs e motores.
  */
 
 // ---------------------------------------------------------------------------
 // Guarda os últimos erros do programa (aparecem no "Testar tudo")
 // ---------------------------------------------------------------------------
-const VERSAO = '4.2 (07/12)';
+const VERSAO = '4.3 (07/12)';
 const errosRecentes = [];
 function anotarErro(texto) {
   errosRecentes.push(new Date().toLocaleTimeString('pt-BR') + ' — ' + texto);
@@ -150,6 +151,7 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
   mostrarFala('...');
 
   let resposta = null;
+  let vaiDancar = false;
   try {
     // Se pediu para ver e a câmera está desligada, liga agora
     if (!camera.ligada && PEDIU_PARA_VER.test(texto)) {
@@ -169,7 +171,10 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
     let marcouLembrete = false;
     for (const l of r.lembretes) if (memoria.adicionarLembrete(l.quando, l.texto)) marcouLembrete = true;
     if (memoria.atual) { mensagensDesdeResumo++; agendarResumo(); }
-    for (const g of r.gestos) corpo.enviar('gesto', g);
+    for (const g of r.gestos) {
+      if (g === 'danca') vaiDancar = true;     // a dança vem depois de falar
+      else corpo.enviar('gesto', g);
+    }
     olhos.olharLivremente();
     mudarEmocao(r.emocao, false);
     mostrarFala(resposta);
@@ -198,6 +203,7 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
       aoTerminar: () => olhos.setFalando(false),
     });
   }
+  if (vaiDancar) await dancar();
   voltarAoNeutroDepois(6);
 
   // Modo conversa: se você falou com ele, ele já volta a ouvir
@@ -585,6 +591,8 @@ document.getElementById('cfgTestar').addEventListener('click', async (ev) => {
 
   // 4) Corpo
   escrever(`\nCorpo (ESP32): ${!corpo.suportado ? 'este navegador não tem Bluetooth ✖' : corpo.conectado ? 'conectado ✔' + (distancia !== null ? ` (sensor: ${distancia} mm)` : '') : 'não conectado'}`);
+  if (corpo.conectado) escrever(`Cartão SD do corpo: ${sdPronto ? 'pronto ✔' : 'não encontrado'}`);
+  escrever(`Último backup no cartão: ${ultimoBackupSD() ? new Date(ultimoBackupSD()).toLocaleString('pt-BR') : 'nunca'}`);
 
   // 5) Memória
   escrever(`\nMemória: ${memoria.pessoas.length} pessoa(s) cadastrada(s)${memoria.temSenha ? ', com senha ✔' : ', sem senha ainda'}`);
@@ -766,6 +774,7 @@ memEntrar.addEventListener('click', async () => {
     memTrancada.hidden = true;
     memAberta.hidden = false;
     desenharPessoas();
+    mostrarInfoCartao();
   } finally {
     memEntrar.disabled = false;
   }
@@ -928,9 +937,50 @@ memArquivo.addEventListener('change', async () => {
   }
 });
 
+const memInfoCartao = document.getElementById('memInfoCartao');
+function mostrarInfoCartao() {
+  const t = ultimoBackupSD();
+  memInfoCartao.textContent = 'Último backup automático no cartão: ' + (t ? new Date(t).toLocaleString('pt-BR') : 'nunca') +
+    (corpo.conectado ? (sdPronto ? ' · cartão pronto ✔' : ' · o corpo não achou o cartão') : ' · corpo desconectado');
+}
+document.getElementById('memCartao').addEventListener('click', async () => {
+  memStatus.textContent = 'Guardando no cartão do corpo...';
+  memStatus.textContent = await backupNoCartao({ manual: true });
+  mostrarInfoCartao();
+});
+
 document.getElementById('memFechar1').addEventListener('click', fecharMemoria);
 document.getElementById('memFechar2').addEventListener('click', fecharMemoria);
 document.getElementById('cfgMemoria').addEventListener('click', () => { fecharPainel(); abrirMemoria(); });
+
+// ---------------------------------------------------------------------------
+// 💃 Dança: olhos pulando + musiquinha + cabeça do corpo (se estiver ligado)
+// ---------------------------------------------------------------------------
+let dancando = false;
+
+async function dancar() {
+  if (dancando) return;
+  dancando = true;
+  clearTimeout(timerVoltarNeutro);
+  const segundos = tocarMusiquinha();
+  corpo.enviar('gesto', 'danca');
+  canvas.classList.add('dancando');
+  mudarEmocao('feliz', false);
+  // Os olhos olham de um lado para o outro no ritmo (um passo a cada 0,4 s)
+  const passos = Math.round(segundos / 0.4);
+  for (let i = 0; i < passos; i++) {
+    olhos.olhar(i % 2 ? 0.9 : -0.9, i % 4 < 2 ? -0.3 : 0.2);
+    if (i % 4 === 3) olhos.piscar();
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  canvas.classList.remove('dancando');
+  mudarEmocao('surpreso', false);   // "tcharam!"
+  olhos.olhar(0, -0.2);
+  await new Promise((r) => setTimeout(r, 500));
+  mudarEmocao('feliz', false);
+  olhos.olharLivremente();
+  dancando = false;
+}
 
 // ---------------------------------------------------------------------------
 // 🤖 Corpo (ESP32 pelo Bluetooth)
@@ -940,12 +990,14 @@ let distancia = null;   // última distância do sensor, em milímetros
 
 /** Regras do corpo para a IA (só quando o corpo está ligado) */
 function corpoParaIA() {
-  if (!corpo.conectado) return '';
+  const danca = '- Se pedirem para você dançar, coloque [gesto: danca] no final da resposta: você dança com música!';
+  if (!corpo.conectado) return 'Dança:\n' + danca;
   const linhas = [
     'Seu corpo:',
     '- Agora você tem um corpo de verdade, com uma cabeça que mexe.',
     '- Quando combinar, coloque no final da resposta um gesto: [gesto: sim] (balança a cabeça dizendo sim),',
     '  [gesto: nao] (balança dizendo não) ou [gesto: danca] (dancinha). No máximo um gesto por resposta.',
+    danca,
   ];
   if (distancia !== null) linhas.push(`- Seu sensor vê algo a ${Math.round(distancia / 10)} cm de você.`);
   return linhas.join('\n');
@@ -957,11 +1009,60 @@ function atualizarBotaoCorpo() {
 
 corpo.aoMudar = (ligado) => {
   atualizarBotaoCorpo();
-  if (!ligado) { distancia = null; mostrarFala('Perdi o contato com o meu corpo...'); }
+  if (!ligado) { distancia = null; sdPronto = false; mostrarFala('Perdi o contato com o meu corpo...'); }
 };
 
+// ---------------- Backup automático no cartão SD do corpo ----------------
+const BACKUP_SD_CHAVE = 'robo.ultimoBackupSD';
+const HORAS_ENTRE_BACKUPS = 20;   // uma vez por dia, mais ou menos
+let sdPronto = false;             // o corpo avisou que tem cartão funcionando
+let fazendoBackupSD = false;
+let esperandoSD = null;           // espera o "sd:ok" do corpo
+
+function ultimoBackupSD() {
+  try { return Number(localStorage.getItem(BACKUP_SD_CHAVE) || 0); } catch (_) { return 0; }
+}
+
+/**
+ * Manda a memória (trancada com a senha) para o cartão do corpo.
+ * Sem "manual", só faz se o último backup tiver mais de 20 horas.
+ * Devolve uma frase dizendo o que aconteceu.
+ */
+async function backupNoCartao({ manual = false } = {}) {
+  if (fazendoBackupSD) return 'Já estou guardando...';
+  if (!corpo.conectado) return 'O corpo não está conectado.';
+  if (!sdPronto) return 'O corpo não encontrou o cartão SD.';
+  if (!memoria.pessoas.length) return 'Ainda não tem memória para guardar.';
+  if (!memoria.podeBackupAutomatico) return 'Abra 🧠 Família e memória com a senha uma vez, para liberar o backup automático.';
+  if (!manual && (Date.now() - ultimoBackupSD()) < HORAS_ENTRE_BACKUPS * 3600 * 1000) return '';
+  fazendoBackupSD = true;
+  try {
+    const texto = await memoria.exportarAutomatico();
+    const d = new Date();
+    const nome = `memoria-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.robo`;
+    const confirmou = new Promise((ok, falhou) => { esperandoSD = { ok, falhou }; });
+    await corpo.enviarArquivo(nome, texto);
+    await Promise.race([
+      confirmou,
+      new Promise((_, falhou) => setTimeout(() => falhou(new Error('O corpo não confirmou a gravação.')), 15000)),
+    ]);
+    localStorage.setItem(BACKUP_SD_CHAVE, String(Date.now()));
+    mostrarLegenda('💾 memória guardada no cartão');
+    return `✔ Memória guardada no cartão (${nome}).`;
+  } catch (e) {
+    anotarErro('Cartão SD: ' + e.message);
+    return '⚠ ' + e.message;
+  } finally {
+    fazendoBackupSD = false;
+    esperandoSD = null;
+  }
+}
+// Enquanto o corpo estiver ligado, confere de hora em hora se já é hora do backup do dia
+setInterval(() => backupNoCartao(), 60 * 60 * 1000);
+
 corpo.aoReceber = (msg) => {
-  const [nome, valor] = msg.split(':');
+  const partes = msg.split(':');
+  const [nome, valor] = partes;
   if (nome === 'ola') {
     mudarEmocao('feliz', false);
     mostrarFala('Oba! Ganhei um corpo!');
@@ -981,6 +1082,17 @@ corpo.aoReceber = (msg) => {
     comecarAOuvir();
   } else if (nome === 'sensor') {
     anotarErro('Corpo: sensor de distância ' + valor);
+  } else if (nome === 'sd') {
+    if (valor === 'pronto') {
+      sdPronto = true;
+      setTimeout(() => backupNoCartao(), 3000);   // logo que conecta, vê se precisa guardar
+    } else if (valor === 'ausente') {
+      sdPronto = false;
+    } else if (valor === 'ok') {
+      esperandoSD?.ok();
+    } else if (valor === 'erro') {
+      esperandoSD?.falhou(new Error('O cartão deu erro: ' + partes.slice(2).join(':')));
+    }
   }
 };
 
@@ -1031,6 +1143,7 @@ async function entrarTelaCheia() {
 let primeiroToque = true;
 document.addEventListener('pointerdown', async () => {
   voz.liberar();   // destrava a voz do Chrome (precisa ser dentro de um toque)
+  destravarSom();  // e o som da musiquinha da dança
   if (!primeiroToque) return;
   primeiroToque = false;
   dica.classList.add('oculta');
@@ -1079,7 +1192,8 @@ window.robo = {
   ouvir: () => comecarAOuvir(),
   dizer: (texto) => voz.falar(texto, { aoComecar: () => olhos.setFalando(true), aoTerminar: () => olhos.setFalando(false) }),
   emocoes: ordem,
-  corpo: (nome, valor) => corpo.enviar(nome, valor),   // ex.: robo.corpo('gesto', 'danca')
+  corpo: (nome, valor) => corpo.enviar(nome, valor),
+  dancar: () => dancar(),   // ex.: robo.corpo('gesto', 'danca')
 };
 
 // Se ainda não tem chave, avisa logo de cara

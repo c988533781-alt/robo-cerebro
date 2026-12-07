@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icones/icone-192.png">
   <link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=42">
+  <link rel="stylesheet" href="css/style.css?v=43">
 </head>
 <body>
   <!-- Área do rosto -->
@@ -87,6 +87,10 @@
           <button id="memExportar" type="button">💾 Salvar cópia</button>
           <button id="memImportar" type="button">📂 Carregar cópia</button>
         </div>
+        <div class="botoes">
+          <button id="memCartao" type="button">🤖 Guardar no cartão do corpo agora</button>
+        </div>
+        <p id="memInfoCartao" class="aviso"></p>
         <input id="memArquivo" type="file" accept=".robo,application/json" hidden>
         <p id="memStatus" class="aviso"></p>
         <div class="botoes">
@@ -163,18 +167,19 @@
         <button id="cfgTestar" type="button" class="principal">🔧 Testar tudo</button>
       </div>
       <pre id="cfgRelatorio" hidden></pre>
-      <p class="aviso versao">Versão 4.2 (07/12)</p>
+      <p class="aviso versao">Versão 4.3 (07/12)</p>
     </div>
   </div>
 
   <!-- Ordem importa: olhos → configurações → cérebro → programa principal -->
-  <script src="js/olhos.js?v=42"></script>
-  <script src="js/config.js?v=42"></script>
-  <script src="js/memoria.js?v=42"></script>
-  <script src="js/cerebro.js?v=42"></script>
-  <script src="js/voz.js?v=42"></script>
-  <script src="js/corpo.js?v=42"></script>
-  <script src="js/camera.js?v=42"></script>
-  <script src="js/main.js?v=42"></script>
+  <script src="js/olhos.js?v=43"></script>
+  <script src="js/config.js?v=43"></script>
+  <script src="js/memoria.js?v=43"></script>
+  <script src="js/cerebro.js?v=43"></script>
+  <script src="js/voz.js?v=43"></script>
+  <script src="js/corpo.js?v=43"></script>
+  <script src="js/danca.js?v=43"></script>
+  <script src="js/camera.js?v=43"></script>
+  <script src="js/main.js?v=43"></script>
 </body>
 </html>

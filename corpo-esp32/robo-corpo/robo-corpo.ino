@@ -11,17 +11,23 @@
  *   - 3 LEDs + 3 resistores de 220 Ω (vermelho, verde, azul)
  *   - 1 botão 6x6 mm
  *   - Servo SG90 (opcional: a "cabeça")
+ *   - Módulo micro SD + cartão (opcional: guarda o backup da memória todo dia)
  *   As ligações estão no arquivo LIGACOES.md, nesta mesma pasta.
  *
  * Conversa com o celular (mensagens de texto curtas):
  *   Celular → ESP32:   "emocao:feliz"  "falando:1"  "gesto:sim"  "cabeca:90"  "led:1"  "ping"
  *   ESP32 → celular:   "ola"  "dist:350"  "perto"  "longe"  "botao"  "pong"  "sensor:ausente"
+ *                      "sd:pronto"  "sd:ausente"  "sd:ok:<arquivo>"  "sd:erro:<motivo>"
+ *   Arquivos (backup) chegam por outro canal, em pedaços: "I<nome>", "D<pedaço>", "F<tamanho>".
+ *   O backup já chega TRANCADO (criptografado) pelo celular: o ESP32 só guarda, não consegue ler.
  *
  * Precisa de: placa "ESP32S3 Dev Module" (pacote esp32 da Espressif, versão 3.x)
  *             e a biblioteca "VL53L0X" da Pololu.
  */
 
 #include <Wire.h>
+#include <SPI.h>
+#include <SD.h>
 #include <VL53L0X.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -37,6 +43,10 @@ const int PINO_LED_VERDE = 5;
 const int PINO_LED_AZUL = 6;
 const int PINO_BOTAO = 7;       // o outro lado do botão vai no GND
 const int PINO_SERVO = 10;      // fio laranja do servo
+const int PINO_SD_SCK = 12;     // módulo micro SD (SPI)
+const int PINO_SD_MISO = 13;
+const int PINO_SD_MOSI = 11;
+const int PINO_SD_CS = 14;
 
 // ---------------------------------------------------------------------------
 // Bluetooth: os "endereços" que o celular procura (iguais aos do js/corpo.js)
@@ -45,6 +55,7 @@ const int PINO_SERVO = 10;      // fio laranja do servo
 #define UUID_SERVICO    "6e1a0001-7b3c-4d2a-9f10-526f626f0001"
 #define UUID_COMANDO    "6e1a0002-7b3c-4d2a-9f10-526f626f0001"   // celular escreve aqui
 #define UUID_ESTADO     "6e1a0003-7b3c-4d2a-9f10-526f626f0001"   // ESP32 avisa por aqui
+#define UUID_ARQUIVO    "6e1a0004-7b3c-4d2a-9f10-526f626f0001"   // backup chega por aqui
 
 BLECharacteristic *caracEstado = nullptr;
 bool conectado = false;
@@ -55,6 +66,19 @@ bool estavaConectado = false;
 char comandoPendente[64] = "";
 volatile bool temComando = false;
 portMUX_TYPE travaComando = portMUX_INITIALIZER_UNLOCKED;
+
+// ---------------------------------------------------------------------------
+// Cartão SD (backup da memória)
+// ---------------------------------------------------------------------------
+bool temSD = false;
+const char *PASTA_BACKUP = "/robo";
+const char *ARQUIVO_TEMP = "/robo/recebendo.tmp";
+const int MAX_BACKUPS = 30;        // guarda os últimos 30 dias; os mais velhos são apagados
+File arquivoAberto;
+String nomeRecebendo = "";
+size_t bytesRecebidos = 0;
+String respostaSD = "";            // o loop() manda o resultado para o celular
+volatile bool temRespostaSD = false;
 
 // ---------------------------------------------------------------------------
 // Sentidos
@@ -162,6 +186,85 @@ void tratarComando(String cmd) {
 // ---------------------------------------------------------------------------
 // "Escutadores" do Bluetooth
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Recebendo o backup em pedaços (roda dentro do Bluetooth: tem que ser rápido)
+// ---------------------------------------------------------------------------
+void avisarSD(const String &msg) {
+  respostaSD = msg;
+  temRespostaSD = true;
+}
+
+/** Apaga os backups mais velhos, deixando só os últimos MAX_BACKUPS */
+void limparBackupsAntigos() {
+  // Os nomes têm a data (memoria-AAAA-MM-DD.robo), então ordem alfabética = ordem de data
+  String nomes[60];
+  int n = 0;
+  File pasta = SD.open(PASTA_BACKUP);
+  if (!pasta) return;
+  File f = pasta.openNextFile();
+  while (f && n < 60) {
+    String nome = String(f.name());
+    if (nome.startsWith("memoria-") && nome.endsWith(".robo")) nomes[n++] = nome;
+    f.close();
+    f = pasta.openNextFile();
+  }
+  pasta.close();
+  // Ordena (poucos arquivos: o jeito simples serve)
+  for (int i = 0; i < n; i++)
+    for (int j = i + 1; j < n; j++)
+      if (nomes[j] < nomes[i]) { String t = nomes[i]; nomes[i] = nomes[j]; nomes[j] = t; }
+  for (int i = 0; i < n - MAX_BACKUPS; i++) SD.remove(String(PASTA_BACKUP) + "/" + nomes[i]);
+}
+
+void receberPedaco(const uint8_t *dados, size_t tamanho) {
+  if (tamanho < 1) return;
+  char tipo = (char)dados[0];
+  const uint8_t *resto = dados + 1;
+  size_t n = tamanho - 1;
+
+  if (!temSD) { if (tipo == 'I') avisarSD("sd:erro:sem cartao"); return; }
+
+  if (tipo == 'I') {                       // começo: o nome do arquivo
+    nomeRecebendo = "";
+    for (size_t i = 0; i < n; i++) {
+      char c = (char)resto[i];
+      // Só letras, números, ponto e traço (segurança: nada de "../")
+      if (isalnum(c) || c == '.' || c == '-') nomeRecebendo += c;
+    }
+    if (!nomeRecebendo.endsWith(".robo")) nomeRecebendo = "memoria.robo";
+    if (arquivoAberto) arquivoAberto.close();
+    arquivoAberto = SD.open(ARQUIVO_TEMP, FILE_WRITE);
+    bytesRecebidos = 0;
+    if (!arquivoAberto) avisarSD("sd:erro:nao abriu o arquivo");
+  } else if (tipo == 'D') {                // um pedaço
+    if (arquivoAberto) bytesRecebidos += arquivoAberto.write(resto, n);
+  } else if (tipo == 'F') {                // fim: confere o tamanho
+    if (!arquivoAberto) return;
+    arquivoAberto.close();
+    String esperado = "";
+    for (size_t i = 0; i < n; i++) esperado += (char)resto[i];
+    if ((size_t)esperado.toInt() != bytesRecebidos) {
+      SD.remove(ARQUIVO_TEMP);
+      avisarSD("sd:erro:faltaram pedacos");
+      return;
+    }
+    String destino = String(PASTA_BACKUP) + "/" + nomeRecebendo;
+    SD.remove(destino);                    // o backup do mesmo dia é substituído
+    if (SD.rename(ARQUIVO_TEMP, destino)) {
+      limparBackupsAntigos();
+      avisarSD("sd:ok:" + nomeRecebendo);
+    } else {
+      avisarSD("sd:erro:nao renomeou");
+    }
+  }
+}
+
+class QuandoChegaArquivo : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *c) override {
+    receberPedaco(c->getData(), c->getLength());
+  }
+};
+
 class QuandoConecta : public BLEServerCallbacks {
   void onConnect(BLEServer *s) override { conectado = true; }
   void onDisconnect(BLEServer *s) override { conectado = false; }
@@ -191,6 +294,10 @@ void ligarBluetooth() {
   caracEstado = servico->createCharacteristic(
       UUID_ESTADO, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
   caracEstado->addDescriptor(new BLE2902());
+
+  BLECharacteristic *caracArquivo = servico->createCharacteristic(
+      UUID_ARQUIVO, BLECharacteristic::PROPERTY_WRITE);
+  caracArquivo->setCallbacks(new QuandoChegaArquivo());
 
   servico->start();
   BLEAdvertising *anuncio = BLEDevice::getAdvertising();
@@ -234,6 +341,16 @@ void setup() {
     Serial.println("Sensor de distância: NÃO encontrado (confira os fios SDA/SCL). Seguindo sem ele.");
   }
 
+  // Cartão SD
+  SPI.begin(PINO_SD_SCK, PINO_SD_MISO, PINO_SD_MOSI, PINO_SD_CS);
+  temSD = SD.begin(PINO_SD_CS, SPI);
+  if (temSD) {
+    if (!SD.exists(PASTA_BACKUP)) SD.mkdir(PASTA_BACKUP);
+    Serial.printf("Cartão SD: ok (%llu MB)\n", SD.cardSize() / (1024ULL * 1024ULL));
+  } else {
+    Serial.println("Cartão SD: NÃO encontrado (confira os fios e se o cartão está em FAT32). Seguindo sem ele.");
+  }
+
   ligarBluetooth();
   luzDaPlaca(20, 0, 0);   // vermelho fraquinho = esperando o celular
 }
@@ -250,6 +367,7 @@ void loop() {
     delay(300);
     avisar("ola");
     if (!temSensor) avisar("sensor:ausente");
+    avisar(temSD ? "sd:pronto" : "sd:ausente");
   }
   if (!conectado && estavaConectado) {
     estavaConectado = false;
@@ -267,6 +385,12 @@ void loop() {
   if (temComando) { strcpy(copia, comandoPendente); temComando = false; chegou = true; }
   portEXIT_CRITICAL(&travaComando);
   if (chegou) tratarComando(String(copia));
+
+  // 2b) Resultado do backup no cartão
+  if (temRespostaSD) {
+    temRespostaSD = false;
+    avisar(respostaSD);
+  }
 
   // 3) Sensor de distância
   if (temSensor) {
