@@ -277,3 +277,95 @@ body {
 }
 #cfgRelatorio[hidden] { display: none; }
 #painel .versao { text-align: right; opacity: 0.6; margin-top: 10px; }
+
+/* ---------- Quem está falando + memória ---------- */
+#botaoPessoa {
+  position: absolute;
+  top: 10px;
+  right: 62px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 22px;
+  background: #ffffff14;
+  color: #e8fdff;
+  font-size: 18px;
+}
+#botaoPessoa[hidden] { display: none; }
+
+/* As sobreposições usam o mesmo visual do painel de configurações */
+.sobreposicao {
+  position: fixed;
+  inset: 0;
+  background: #000000cc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 11;
+}
+.sobreposicao[hidden] { display: none; }
+.sobreposicao .caixa {
+  width: min(92vw, 440px);
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: #0b1418;
+  border: 1px solid #5ff3ff55;
+  border-radius: 16px;
+  padding: 18px;
+  box-sizing: border-box;
+}
+.sobreposicao h2 { margin: 0 0 12px; color: #5ff3ff; font-size: 20px; }
+.sobreposicao h3 { margin: 18px 0 4px; color: #5ff3ff; font-size: 16px; }
+.sobreposicao label { display: block; margin: 12px 0 4px; font-size: 14px; color: #cfeff3; }
+.sobreposicao input {
+  display: block; width: 100%; box-sizing: border-box; margin-top: 4px;
+  font-size: 16px; padding: 10px; border-radius: 8px;
+  border: 1px solid #5ff3ff55; background: #000; color: #fff;
+}
+.sobreposicao .aviso { font-size: 13px; color: #9fc5ca; margin: 6px 0; }
+.sobreposicao .botoes { display: flex; gap: 8px; margin-top: 12px; }
+.sobreposicao .botoes button,
+.sobreposicao .pequeno {
+  flex: 1; font-size: 15px; padding: 10px; border-radius: 8px;
+  border: 1px solid #5ff3ff55; background: transparent; color: #e8fdff;
+}
+.sobreposicao .botoes .principal { background: #5ff3ff; color: #002a30; font-weight: 600; border: none; }
+.sobreposicao .perigo { border-color: #ff8080aa !important; color: #ffb3b3 !important; }
+
+/* Botões grandes para escolher a pessoa (fácil para criança) */
+.grade-pessoas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 10px;
+}
+.grade-pessoas button {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 14px 6px; border-radius: 14px;
+  border: 1px solid #5ff3ff55; background: #000; color: #e8fdff;
+  font-size: 16px;
+}
+.grade-pessoas button .emoji { font-size: 46px; line-height: 1; }
+.grade-pessoas button.atual { border-color: #5ff3ff; box-shadow: 0 0 10px #5ff3ff88; }
+
+/* Cartão de cada pessoa no painel da memória */
+.cartao-pessoa {
+  border: 1px solid #5ff3ff33; border-radius: 12px;
+  padding: 10px; margin: 12px 0;
+}
+.cartao-pessoa .linha { display: flex; gap: 8px; }
+.cartao-pessoa .linha input { margin: 0; }
+.cartao-pessoa .linha .campo-emoji { width: 64px; flex: 0 0 auto; text-align: center; font-size: 22px; padding: 6px; }
+.cartao-pessoa ul { list-style: none; padding: 0; margin: 6px 0; }
+.cartao-pessoa li {
+  display: flex; align-items: flex-start; gap: 8px;
+  font-size: 14px; color: #d8fbff; padding: 4px 0;
+  border-bottom: 1px solid #ffffff10;
+}
+.cartao-pessoa li span { flex: 1; }
+.cartao-pessoa li button {
+  flex: 0 0 auto; border: none; background: transparent; color: #ffb3b3; font-size: 16px; padding: 0 4px;
+}
+.cartao-pessoa summary { cursor: pointer; color: #9fc5ca; font-size: 14px; margin-top: 8px; }
+
+.sobreposicao [hidden] { display: none !important; }

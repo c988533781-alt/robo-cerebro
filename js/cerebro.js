@@ -18,9 +18,13 @@ class ErroRobo extends Error {
 }
 
 class Cerebro {
-  /** @param obterConfig função que devolve a configuração atual */
-  constructor(obterConfig) {
+  /**
+   * @param obterConfig  função que devolve a configuração atual
+   * @param obterMemoria função que devolve o que o robô lembra de quem está falando
+   */
+  constructor(obterConfig, obterMemoria = () => '') {
     this.obterConfig = obterConfig;
+    this.obterMemoria = obterMemoria;
     this.historico = [];
   }
 
@@ -46,7 +50,68 @@ class Cerebro {
       '- Se uma criança estiver falando com você, use palavras simples e seja paciente.',
       '- Às vezes a mensagem vem com uma foto da sua câmera: é o que você está vendo agora.',
       '  Comente o que vê de forma curta e natural, e nunca invente o que não aparece na foto.',
+      '',
+      'Memória de longo prazo:',
+      '- Você tem memória! Quando a pessoa contar algo importante e duradouro sobre ela (nome, idade,',
+      '  gostos, família, escola, planos, datas especiais), coloque no FINAL da resposta uma marcação',
+      '  assim: [lembrar: frase curta sobre a pessoa]. Ela não é falada em voz alta.',
+      '- Exemplo: [feliz] Que legal, dinossauro é demais! [lembrar: gosta muito de dinossauros]',
+      '- Só anote o que for novo. Não anote o que já está na memória abaixo.',
+      '- NUNCA anote senhas, números de documento, cartão, conta, telefone, códigos ou endereço.',
+      '  Se alguém disser uma senha ou um número assim, não repita e explique com carinho que é segredo.',
+      '- Use a memória com naturalidade, sem ficar repetindo tudo o que sabe.',
+      '',
+      this.obterMemoria() || '',
+    ].join('\n').trim();
+  }
+
+  /**
+   * Pede para a IA um resumo curtinho da conversa atual (para a memória de longo prazo).
+   * Devolve '' se não tiver o que resumir ou se der erro.
+   */
+  async resumir() {
+    if (this.historico.length < 2) return '';
+    const cfg = this.obterConfig();
+    const chave = cfg.chaves[cfg.provedor];
+    if (!chave) return '';
+    const conversa = this.historico
+      .map((m) => (m.role === 'user' ? 'Pessoa: ' : 'Robô: ') + m.content.replace(/\[lembrar:[^\]]*\]/gi, ''))
+      .join('\n');
+    const pedido = [
+      'Resuma a conversa abaixo em no máximo 2 frases curtas, em português, como anotação de diário do robô.',
+      'Diga os assuntos principais. Não inclua senhas, números, documentos nem endereços. Responda só o resumo.',
+      '',
+      conversa,
     ].join('\n');
+    try {
+      const mensagens = [{ role: 'user', content: pedido }];
+      if (cfg.provedor === 'claude') {
+        const r = await buscar(URL_API_CLAUDE, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-api-key': chave,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true',
+          },
+          body: JSON.stringify({ model: cfg.modelos.claude || MODELOS_CLAUDE[0].id, max_tokens: 200, messages: mensagens }),
+        });
+        if (!r.ok) return '';
+        const d = await r.json();
+        return (d.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').replace(/\[[^\]]*\]/g, '').trim();
+      }
+      const r = await buscar(URL_API_GROQ, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${chave}` },
+        body: JSON.stringify({ model: cfg.modelos.groq || MODELOS_GROQ_PREFERIDOS[0], max_tokens: 200, temperature: 0.3, messages: mensagens }),
+      });
+      if (!r.ok) return '';
+      const d = await r.json();
+      return (d.choices?.[0]?.message?.content || '').replace(/\[[^\]]*\]/g, '').trim();
+    } catch (e) {
+      console.warn('Não consegui resumir a conversa:', e);
+      return '';
+    }
   }
 
   /**
@@ -242,8 +307,17 @@ async function lancarErroDaApi(resposta, provedor) {
   throw new ErroRobo('desconhecido', `Deu um erro (${s}). Tente de novo.`, info);
 }
 
-/** Separa "[feliz] Oi!" em { emocao: 'feliz', texto: 'Oi!' } */
+/**
+ * Separa "[feliz] Oi! [lembrar: gosta de azul]" em
+ * { emocao: 'feliz', texto: 'Oi!', lembrar: ['gosta de azul'] }
+ */
 function interpretarResposta(bruto) {
+  // Tira as anotações de memória (elas não aparecem na tela nem são faladas)
+  const lembrar = [];
+  bruto = bruto.replace(/\[\s*lembrar\s*:\s*([^\]]+)\]/gi, (_, nota) => {
+    lembrar.push(nota.trim());
+    return '';
+  });
   const achou = bruto.match(/^\s*\[([a-zA-ZÀ-ú]+)\]\s*/);
   let emocao = 'neutro';
   let texto = bruto;
@@ -253,8 +327,8 @@ function interpretarResposta(bruto) {
     texto = bruto.slice(achou[0].length);
   }
   // Limpa sobras de formatação, caso apareçam
-  texto = texto.replace(/[*_#`]/g, '').trim();
-  return { emocao, texto };
+  texto = texto.replace(/[*_#`]/g, '').replace(/\s{2,}/g, ' ').trim();
+  return { emocao, texto, lembrar };
 }
 
 /** Testa a chave do Claude com uma mensagem bem curtinha (custa quase nada) */

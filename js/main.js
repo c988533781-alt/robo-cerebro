@@ -5,13 +5,14 @@
  * Etapa 2: conversa por texto com a IA (Groq grátis ou Claude) ✅
  * Etapa 3: voz (ouvir e falar) e câmera ✅
  * Etapa 4: virou aplicativo instalável (PWA) ✅
- * Próximas: memória de longo prazo, voz ElevenLabs e Bluetooth (ESP32).
+ * Etapa 5: memória de longo prazo, separada por pessoa ✅
+ * Próximas: voz ElevenLabs e Bluetooth (ESP32).
  */
 
 // ---------------------------------------------------------------------------
 // Guarda os últimos erros do programa (aparecem no "Testar tudo")
 // ---------------------------------------------------------------------------
-const VERSAO = '3.4 (07/12)';
+const VERSAO = '4.0 (07/12)';
 const errosRecentes = [];
 function anotarErro(texto) {
   errosRecentes.push(new Date().toLocaleTimeString('pt-BR') + ' — ' + texto);
@@ -51,7 +52,8 @@ const cfgCamera = document.getElementById('cfgCamera');
 const olhos = new Olhos(canvas, { cor: '#5ff3ff' });
 
 let config = carregarConfig();
-const cerebro = new Cerebro(() => config);
+const memoria = new Memoria();
+const cerebro = new Cerebro(() => config, () => memoria.paraIA());
 const ouvido = new Ouvido();
 const voz = new Voz();
 const aplicarVoz = () => voz.configurar({ nome: config.vozNome, velocidade: config.vozVelocidade, tom: config.vozTom });
@@ -145,9 +147,14 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
 
     const r = await cerebro.conversar(texto, foto);
     resposta = r.texto;
+    // Guarda o que a IA marcou com [lembrar: ...] (o filtro barra coisas sensíveis)
+    let anotou = false;
+    for (const nota of r.lembrar) if (memoria.lembrar(nota)) anotou = true;
+    if (memoria.atual) { mensagensDesdeResumo++; agendarResumo(); }
     olhos.olharLivremente();
     mudarEmocao(r.emocao, false);
     mostrarFala(resposta);
+    if (anotou) mostrarLegenda('🧠 guardei na memória');
   } catch (erro) {
     console.warn(erro);
     anotarErro('Conversa: ' + (erro.message || erro) + (erro.detalhe ? ` (${erro.detalhe})` : ''));
@@ -556,17 +563,312 @@ document.getElementById('cfgTestar').addEventListener('click', async (ev) => {
   // 3) Ouvido
   escrever(`\nMicrofone (reconhecimento de voz): ${ouvido.suportado ? 'disponível ✔' : 'NÃO disponível neste navegador ✖'}`);
 
-  // 4) Erros que aconteceram antes
+  // 4) Memória
+  escrever(`\nMemória: ${memoria.pessoas.length} pessoa(s) cadastrada(s)${memoria.temSenha ? ', com senha ✔' : ', sem senha ainda'}`);
+  escrever(`Falando agora: ${memoria.atual ? memoria.atual.nome : 'visitante (sem memória)'}`);
+
+  // 5) Erros que aconteceram antes
   escrever('\nÚltimos erros:');
   escrever(errosRecentes.length ? errosRecentes.map((e) => '• ' + e).join('\n') : '• nenhum');
   escrever('\nTire um print desta tela e mande para o Claude.');
   botao.disabled = false;
 });
 
-document.getElementById('cfgNovaConversa').addEventListener('click', () => {
+document.getElementById('cfgNovaConversa').addEventListener('click', async () => {
+  await resumirConversa();
   cerebro.limpar();
   cfgStatus.textContent = 'Conversa apagada. O robô começou do zero.';
 });
+
+
+// ---------------------------------------------------------------------------
+// 🧠 Quem está falando + memória de longo prazo
+// ---------------------------------------------------------------------------
+const botaoPessoa = document.getElementById('botaoPessoa');
+const escolha = document.getElementById('escolha');
+const listaEscolha = document.getElementById('listaEscolha');
+
+const MINUTOS_PARA_RESUMIR = 5;   // depois de 5 minutos sem conversa, ele guarda um resumo
+let mensagensDesdeResumo = 0;
+let timerResumo = null;
+
+/** Pede um resumo da conversa e guarda na memória de quem estava falando */
+async function resumirConversa() {
+  clearTimeout(timerResumo);
+  const quem = memoria.pessoaAtual;
+  if (!quem || mensagensDesdeResumo === 0) return;
+  mensagensDesdeResumo = 0;
+  const texto = await cerebro.resumir();
+  if (texto) memoria.guardarResumo(texto, quem);
+}
+
+function agendarResumo() {
+  clearTimeout(timerResumo);
+  timerResumo = setTimeout(async () => {
+    await resumirConversa();
+    cerebro.limpar();   // a próxima conversa começa nova (mas com a memória)
+  }, MINUTOS_PARA_RESUMIR * 60 * 1000);
+}
+
+// Se o app for fechado ou minimizado, tenta guardar o resumo antes
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') resumirConversa();
+});
+
+function atualizarBotaoPessoa() {
+  botaoPessoa.hidden = memoria.pessoas.length === 0;
+  const p = memoria.atual;
+  botaoPessoa.textContent = p ? `${p.emoji} ${p.nome}` : '👤 Visitante';
+}
+
+/** Mostra os botões grandes "Quem está falando?" */
+function abrirEscolha() {
+  listaEscolha.innerHTML = '';
+  const opcoes = [...memoria.pessoas, { id: null, emoji: '👤', nome: 'Visitante' }];
+  for (const p of opcoes) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    if (p.id === memoria.pessoaAtual) b.classList.add('atual');
+    const e = document.createElement('span');
+    e.className = 'emoji';
+    e.textContent = p.emoji;
+    const n = document.createElement('span');
+    n.textContent = p.nome;
+    b.append(e, n);
+    b.addEventListener('click', () => trocarPessoa(p.id));
+    listaEscolha.appendChild(b);
+  }
+  escolha.hidden = false;
+}
+
+async function trocarPessoa(id) {
+  escolha.hidden = true;
+  if (id === memoria.pessoaAtual) return;
+  await resumirConversa();   // guarda a conversa de quem estava antes
+  cerebro.limpar();
+  memoria.escolher(id);
+  atualizarBotaoPessoa();
+  const p = memoria.atual;
+  const oi = p ? `Oi, ${p.nome}!` : 'Oi! Prazer em te conhecer.';
+  mudarEmocao('feliz', false);
+  mostrarFala(oi);
+  voltarAoNeutroDepois(3);
+  if (config.falarRespostas && voz.suportado) {
+    voz.falar(oi, { aoComecar: () => olhos.setFalando(true), aoTerminar: () => olhos.setFalando(false) });
+  }
+}
+
+botaoPessoa.addEventListener('click', abrirEscolha);
+escolha.addEventListener('click', (e) => { if (e.target === escolha) escolha.hidden = true; });
+atualizarBotaoPessoa();
+
+// ---------------- Painel da memória (com senha) ----------------
+const painelMemoria = document.getElementById('painelMemoria');
+const memTrancada = document.getElementById('memTrancada');
+const memAberta = document.getElementById('memAberta');
+const memTextoSenha = document.getElementById('memTextoSenha');
+const memSenha = document.getElementById('memSenha');
+const memSenha2 = document.getElementById('memSenha2');
+const memRotuloSenha2 = document.getElementById('memRotuloSenha2');
+const memEntrar = document.getElementById('memEntrar');
+const memPessoas = document.getElementById('memPessoas');
+const memStatus = document.getElementById('memStatus');
+const memArquivo = document.getElementById('memArquivo');
+
+// A senha fica guardada só enquanto o painel está aberto (para trancar o backup)
+let senhaAberta = null;
+
+function abrirMemoria() {
+  senhaAberta = null;
+  memSenha.value = '';
+  memSenha2.value = '';
+  memStatus.textContent = '';
+  const criar = !memoria.temSenha;
+  memTextoSenha.textContent = criar
+    ? 'Crie uma senha só sua. Sem ela, ninguém vê, muda ou apaga a memória. Anote num lugar seguro: se esquecer, não tem como recuperar.'
+    : 'Digite a senha da memória.';
+  memRotuloSenha2.hidden = !criar;
+  memEntrar.textContent = criar ? 'Criar senha' : 'Entrar';
+  memTrancada.hidden = false;
+  memAberta.hidden = true;
+  painelMemoria.hidden = false;
+}
+
+function fecharMemoria() {
+  painelMemoria.hidden = true;
+  senhaAberta = null;
+  memPessoas.innerHTML = '';
+  atualizarBotaoPessoa();
+}
+
+memEntrar.addEventListener('click', async () => {
+  const senha = memSenha.value;
+  memEntrar.disabled = true;
+  try {
+    if (!memoria.temSenha) {
+      if (senha.length < 4) { memTextoSenha.textContent = '⚠ Use pelo menos 4 caracteres.'; return; }
+      if (senha !== memSenha2.value) { memTextoSenha.textContent = '⚠ As duas senhas não estão iguais.'; return; }
+      await memoria.definirSenha(senha);
+    } else if (!(await memoria.conferirSenha(senha))) {
+      memTextoSenha.textContent = '⚠ Senha errada.';
+      memSenha.value = '';
+      return;
+    }
+    senhaAberta = senha;
+    memTrancada.hidden = true;
+    memAberta.hidden = false;
+    desenharPessoas();
+  } finally {
+    memEntrar.disabled = false;
+  }
+});
+
+/** Cria um item de lista com um ✖ para apagar */
+function itemApagavel(texto, aoApagar) {
+  const li = document.createElement('li');
+  const span = document.createElement('span');
+  span.textContent = texto;
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.textContent = '✖';
+  x.setAttribute('aria-label', 'Apagar');
+  x.addEventListener('click', aoApagar);
+  li.append(span, x);
+  return li;
+}
+
+function botao(texto, aoClicar, classe = '') {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = texto;
+  if (classe) b.className = classe;
+  b.addEventListener('click', aoClicar);
+  return b;
+}
+
+/** Desenha um cartão para cada pessoa, com o que o robô lembra dela */
+function desenharPessoas() {
+  memPessoas.innerHTML = '';
+  if (!memoria.pessoas.length) {
+    const p = document.createElement('p');
+    p.className = 'aviso';
+    p.textContent = 'Ninguém cadastrado ainda. Toque em "Adicionar pessoa".';
+    memPessoas.appendChild(p);
+  }
+  for (const p of memoria.pessoas) {
+    const cartao = document.createElement('div');
+    cartao.className = 'cartao-pessoa';
+
+    // Emoji + nome
+    const linha = document.createElement('div');
+    linha.className = 'linha';
+    const emoji = document.createElement('input');
+    emoji.className = 'campo-emoji';
+    emoji.value = p.emoji;
+    emoji.maxLength = 4;
+    const nome = document.createElement('input');
+    nome.value = p.nome;
+    nome.maxLength = 30;
+    nome.placeholder = 'Como o robô chama';
+    const salvar = botao('Salvar', () => {
+      memoria.editarPessoa(p.id, { nome: nome.value, emoji: emoji.value });
+      memStatus.textContent = `✔ ${nome.value} salvo.`;
+    }, 'pequeno');
+    salvar.style.flex = '0 0 auto';
+    linha.append(emoji, nome, salvar);
+    cartao.appendChild(linha);
+
+    // O que ele lembra
+    const notas = document.createElement('details');
+    const s1 = document.createElement('summary');
+    s1.textContent = `O que ele lembra (${p.notas.length})`;
+    const ul1 = document.createElement('ul');
+    p.notas.forEach((n, i) => ul1.appendChild(itemApagavel(n.texto, () => { memoria.apagarNota(p.id, i); desenharPessoas(); })));
+    notas.append(s1, ul1);
+    cartao.appendChild(notas);
+
+    // Resumos das conversas
+    const resumos = document.createElement('details');
+    const s2 = document.createElement('summary');
+    s2.textContent = `Conversas (${p.resumos.length})`;
+    const ul2 = document.createElement('ul');
+    p.resumos.forEach((r, i) => {
+      const dia = new Date(r.data).toLocaleDateString('pt-BR');
+      ul2.appendChild(itemApagavel(`${dia}: ${r.texto}`, () => { memoria.apagarResumo(p.id, i); desenharPessoas(); }));
+    });
+    resumos.append(s2, ul2);
+    cartao.appendChild(resumos);
+
+    // Apagar
+    const linhaBotoes = document.createElement('div');
+    linhaBotoes.className = 'botoes';
+    linhaBotoes.append(
+      botao('Esquecer tudo', () => {
+        if (confirm(`Apagar tudo o que o robô lembra de ${p.nome}?`)) { memoria.esquecerTudo(p.id); desenharPessoas(); }
+      }, 'perigo'),
+      botao('Remover pessoa', () => {
+        if (confirm(`Remover ${p.nome} e toda a memória dele(a)?`)) { memoria.removerPessoa(p.id); desenharPessoas(); }
+      }, 'perigo'),
+    );
+    cartao.appendChild(linhaBotoes);
+    memPessoas.appendChild(cartao);
+  }
+}
+
+document.getElementById('memAdicionar').addEventListener('click', () => {
+  memoria.adicionarPessoa('Nova pessoa', '🙂');
+  desenharPessoas();
+  const campos = memPessoas.querySelectorAll('.cartao-pessoa .linha input:not(.campo-emoji)');
+  const ultimo = campos[campos.length - 1];
+  if (ultimo) { ultimo.select(); ultimo.focus(); }
+  memStatus.textContent = 'Troque o nome e o emoji e toque em Salvar.';
+});
+
+// Cópia de segurança trancada com a senha
+document.getElementById('memExportar').addEventListener('click', async () => {
+  if (!senhaAberta) return;
+  memStatus.textContent = 'Trancando a cópia...';
+  const conteudo = await memoria.exportar(senhaAberta);
+  const dia = new Date().toISOString().slice(0, 10);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([conteudo], { type: 'application/json' }));
+  link.download = `robo-memoria-${dia}.robo`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  memStatus.textContent = `✔ Cópia salva em Downloads (robo-memoria-${dia}.robo). Passe para o pendrive pelo app Arquivos.`;
+});
+
+document.getElementById('memImportar').addEventListener('click', () => memArquivo.click());
+memArquivo.addEventListener('change', async () => {
+  const arquivo = memArquivo.files[0];
+  memArquivo.value = '';
+  if (!arquivo) return;
+  if (!confirm('Carregar esta cópia vai SUBSTITUIR a memória atual. Continuar?')) return;
+  const texto = await arquivo.text();
+  try {
+    let n;
+    try {
+      n = await memoria.importar(texto, senhaAberta);
+    } catch (e) {
+      // A cópia pode ter sido trancada com outra senha
+      if (!/Senha errada/.test(e.message)) throw e;
+      const outra = prompt('Esta cópia tem outra senha. Digite a senha da cópia:');
+      if (!outra) return;
+      n = await memoria.importar(texto, outra);
+    }
+    cerebro.limpar();
+    desenharPessoas();
+    memStatus.textContent = `✔ Memória carregada (${n} pessoa(s)).`;
+  } catch (e) {
+    memStatus.textContent = '⚠ ' + e.message;
+  }
+});
+
+document.getElementById('memFechar1').addEventListener('click', fecharMemoria);
+document.getElementById('memFechar2').addEventListener('click', fecharMemoria);
+document.getElementById('cfgMemoria').addEventListener('click', () => { fecharPainel(); abrirMemoria(); });
 
 // ---------------------------------------------------------------------------
 // Tela cheia + tela sempre ligada (só funciona depois de um toque do usuário)
@@ -606,6 +908,8 @@ document.addEventListener('pointerdown', async () => {
   if (!primeiroToque) return;
   primeiroToque = false;
   dica.classList.add('oculta');
+  // Se tem família cadastrada, pergunta quem está falando (depois do toque terminar)
+  if (memoria.pessoas.length && !memoria.atual) setTimeout(abrirEscolha, 400);
   await entrarTelaCheia();
   await manterTelaLigada();
 }, { capture: true });

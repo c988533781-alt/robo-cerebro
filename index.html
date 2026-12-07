@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icones/icone-192.png">
   <link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=34">
+  <link rel="stylesheet" href="css/style.css?v=35">
 </head>
 <body>
   <!-- Área do rosto -->
@@ -30,6 +30,9 @@
     <!-- Miniatura da câmera (só aparece quando ela está ligada) -->
     <video id="previa" playsinline muted hidden></video>
 
+    <!-- Quem está falando (toque para trocar) -->
+    <button id="botaoPessoa" type="button" aria-label="Quem está falando" hidden>👤</button>
+
     <!-- Botão de configurações -->
     <button id="engrenagem" type="button" aria-label="Configurações">⚙</button>
   </main>
@@ -41,6 +44,57 @@
     <button id="botaoCamera" type="button" class="redondo" aria-label="Ligar a câmera">📷</button>
     <button id="enviar" type="submit">Enviar</button>
   </form>
+
+  <!-- Tela "Quem está falando?" -->
+  <div id="escolha" class="sobreposicao" hidden>
+    <div class="caixa">
+      <h2>Quem está falando?</h2>
+      <div id="listaEscolha" class="grade-pessoas"></div>
+    </div>
+  </div>
+
+  <!-- Painel da memória (protegido por senha) -->
+  <div id="painelMemoria" class="sobreposicao" hidden>
+    <div class="caixa">
+      <h2>🧠 Família e memória</h2>
+
+      <!-- 1) Pedir ou criar a senha -->
+      <div id="memTrancada">
+        <p id="memTextoSenha" class="aviso"></p>
+        <label>Senha da memória
+          <input id="memSenha" type="password" autocomplete="off">
+        </label>
+        <label id="memRotuloSenha2">Repita a senha
+          <input id="memSenha2" type="password" autocomplete="off">
+        </label>
+        <div class="botoes">
+          <button id="memEntrar" type="button" class="principal">Entrar</button>
+          <button id="memFechar1" type="button">Fechar</button>
+        </div>
+      </div>
+
+      <!-- 2) Memória aberta -->
+      <div id="memAberta" hidden>
+        <p class="aviso">🔒 Tudo aqui fica só neste celular. Para a IA vai só a memória de quem está falando.</p>
+        <div id="memPessoas"></div>
+        <div class="botoes">
+          <button id="memAdicionar" type="button">➕ Adicionar pessoa</button>
+        </div>
+
+        <h3>Cópia de segurança</h3>
+        <p class="aviso">A cópia sai trancada com a sua senha. Guarde no pendrive ou no computador.</p>
+        <div class="botoes">
+          <button id="memExportar" type="button">💾 Salvar cópia</button>
+          <button id="memImportar" type="button">📂 Carregar cópia</button>
+        </div>
+        <input id="memArquivo" type="file" accept=".robo,application/json" hidden>
+        <p id="memStatus" class="aviso"></p>
+        <div class="botoes">
+          <button id="memFechar2" type="button" class="principal">Fechar</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Painel de configurações -->
   <div id="painel" hidden>
@@ -89,6 +143,10 @@
       </label>
 
       <div class="botoes">
+        <button id="cfgMemoria" type="button">🧠 Família e memória</button>
+      </div>
+
+      <div class="botoes">
         <button id="cfgSalvar" type="button" class="principal">Salvar</button>
         <button id="cfgFechar" type="button">Fechar</button>
       </div>
@@ -102,16 +160,17 @@
         <button id="cfgTestar" type="button" class="principal">🔧 Testar tudo</button>
       </div>
       <pre id="cfgRelatorio" hidden></pre>
-      <p class="aviso versao">Versão 3.4 (07/12)</p>
+      <p class="aviso versao">Versão 4.0 (07/12)</p>
     </div>
   </div>
 
   <!-- Ordem importa: olhos → configurações → cérebro → programa principal -->
-  <script src="js/olhos.js?v=34"></script>
-  <script src="js/config.js?v=34"></script>
-  <script src="js/cerebro.js?v=34"></script>
-  <script src="js/voz.js?v=34"></script>
-  <script src="js/camera.js?v=34"></script>
-  <script src="js/main.js?v=34"></script>
+  <script src="js/olhos.js?v=35"></script>
+  <script src="js/config.js?v=35"></script>
+  <script src="js/memoria.js?v=35"></script>
+  <script src="js/cerebro.js?v=35"></script>
+  <script src="js/voz.js?v=35"></script>
+  <script src="js/camera.js?v=35"></script>
+  <script src="js/main.js?v=35"></script>
 </body>
 </html>
