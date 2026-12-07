@@ -60,8 +60,18 @@ class Cerebro {
       '- NUNCA anote senhas, números de documento, cartão, conta, telefone, códigos ou endereço.',
       '  Se alguém disser uma senha ou um número assim, não repita e explique com carinho que é segredo.',
       '- Use a memória com naturalidade, sem ficar repetindo tudo o que sabe.',
+      '- Se a pessoa PEDIR para anotar, guardar ou não esquecer algo, SEMPRE use [lembrar: ...] e confirme que anotou.',
+      '- Quando perguntarem de algo do passado, procure nas anotações, conversas e lembretes abaixo.',
+      '  Se não estiver lá, diga com sinceridade que não lembra. Nunca invente uma lembrança.',
       '',
-      this.obterMemoria() || '',
+      'Lembretes:',
+      `- Agora é ${agora()}.`,
+      '- Se a pessoa pedir para você lembrar dela de algo numa data ou hora ("me lembra amanhã de..."),',
+      '  coloque no final: [lembrete: AAAA-MM-DD HH:MM | o que lembrar]. Sem hora definida, use só AAAA-MM-DD.',
+      '  Calcule a data certa a partir de agora. Exemplo: [lembrete: 2026-12-08 08:00 | levar o documento]',
+      '- Você avisa o lembrete quando a pessoa estiver com o app aberto, no dia e na hora marcados.',
+      '',
+      this.obterMemoria(this.historico.filter((m) => m.role === 'user').slice(-1)[0]?.content || '') || '',
     ].join('\n').trim();
   }
 
@@ -247,6 +257,15 @@ class Cerebro {
   }
 }
 
+/** Data e hora de agora, por extenso, para a IA saber calcular "amanhã" */
+function agora() {
+  const d = new Date();
+  const dia = d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return `${dia} (${iso}), ${hora}`;
+}
+
 /** Pergunta ao Groq quais modelos de conversa existem agora (os preferidos vêm primeiro) */
 async function listarModelosGroq(chave) {
   const resposta = await buscar(URL_MODELOS_GROQ, {
@@ -318,6 +337,12 @@ function interpretarResposta(bruto) {
     lembrar.push(nota.trim());
     return '';
   });
+  // Lembretes, ex.: [lembrete: 2026-12-08 08:00 | levar o documento]
+  const lembretes = [];
+  bruto = bruto.replace(/\[\s*lembrete\s*:\s*([^\]|]+)\|\s*([^\]]+)\]/gi, (_, quando, texto) => {
+    lembretes.push({ quando: quando.trim(), texto: texto.trim() });
+    return '';
+  });
   // Gestos do corpo, ex.: [gesto: sim]
   const gestos = [];
   bruto = bruto.replace(/\[\s*gesto\s*:\s*([^\]]+)\]/gi, (_, g) => {
@@ -335,7 +360,7 @@ function interpretarResposta(bruto) {
   }
   // Limpa sobras de formatação, caso apareçam
   texto = texto.replace(/[*_#`]/g, '').replace(/\s{2,}/g, ' ').trim();
-  return { emocao, texto, lembrar, gestos };
+  return { emocao, texto, lembrar, lembretes, gestos };
 }
 
 /** Testa a chave do Claude com uma mensagem bem curtinha (custa quase nada) */

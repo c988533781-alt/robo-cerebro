@@ -7,13 +7,14 @@
  * Etapa 4: virou aplicativo instalável (PWA) ✅
  * Etapa 5: memória de longo prazo, separada por pessoa ✅
  * Etapa 6: corpo no ESP32 pelo Bluetooth (código pronto, esperando as peças) ✅
+ * Etapa 7: assistente pessoal (busca na memória, "anota isso" e lembretes) ✅
  * Próximas: voz ElevenLabs e motores.
  */
 
 // ---------------------------------------------------------------------------
 // Guarda os últimos erros do programa (aparecem no "Testar tudo")
 // ---------------------------------------------------------------------------
-const VERSAO = '4.1 (07/12)';
+const VERSAO = '4.2 (07/12)';
 const errosRecentes = [];
 function anotarErro(texto) {
   errosRecentes.push(new Date().toLocaleTimeString('pt-BR') + ' — ' + texto);
@@ -61,7 +62,7 @@ olhos.setFalando = (ligado) => { _setFalando(ligado); corpo.enviar('falando', li
 
 let config = carregarConfig();
 const memoria = new Memoria();
-const cerebro = new Cerebro(() => config, () => [memoria.paraIA(), corpoParaIA()].filter(Boolean).join('\n\n'));
+const cerebro = new Cerebro(() => config, (pergunta) => [memoria.paraIA(pergunta), corpoParaIA()].filter(Boolean).join('\n\n'));
 const ouvido = new Ouvido();
 const voz = new Voz();
 const aplicarVoz = () => voz.configurar({ nome: config.vozNome, velocidade: config.vozVelocidade, tom: config.vozTom });
@@ -112,6 +113,9 @@ function mostrarFala(texto, ehErro = false) {
 // ---------------------------------------------------------------------------
 let ocupado = false;
 
+// Frases de quem quer que o robô anote algo
+const PEDIU_PARA_ANOTAR = /(?<!\p{L})(anota|anote|grava|guarda|n[aã]o (me )?deixa (eu )?esquecer|n[aã]o esquece)(?!\p{L})/iu;
+
 // Frases que fazem o robô usar a câmera mesmo se ela estiver desligada
 const PEDIU_PARA_VER = /(?<!\p{L})(v[eê]|vendo|enxerga\p{L}*|olha (isso|aqui|s[oó]|pra)|olhe|veja|repara|c[aâ]mera|foto|aparecendo|na minha m[aã]o|segurando)(?!\p{L})/iu;
 
@@ -158,12 +162,19 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
     // Guarda o que a IA marcou com [lembrar: ...] (o filtro barra coisas sensíveis)
     let anotou = false;
     for (const nota of r.lembrar) if (memoria.lembrar(nota)) anotou = true;
+    // Pediu com todas as letras para anotar e a IA esqueceu? Anota o que a pessoa disse.
+    if (!r.lembrar.length && !r.lembretes.length && PEDIU_PARA_ANOTAR.test(texto)) {
+      if (memoria.lembrar('pediu para anotar: ' + texto)) anotou = true;
+    }
+    let marcouLembrete = false;
+    for (const l of r.lembretes) if (memoria.adicionarLembrete(l.quando, l.texto)) marcouLembrete = true;
     if (memoria.atual) { mensagensDesdeResumo++; agendarResumo(); }
     for (const g of r.gestos) corpo.enviar('gesto', g);
     olhos.olharLivremente();
     mudarEmocao(r.emocao, false);
     mostrarFala(resposta);
-    if (anotou) mostrarLegenda('🧠 guardei na memória');
+    if (marcouLembrete) mostrarLegenda('⏰ lembrete marcado');
+    else if (anotou) mostrarLegenda('🧠 guardei na memória');
   } catch (erro) {
     console.warn(erro);
     anotarErro('Conversa: ' + (erro.message || erro) + (erro.detalhe ? ` (${erro.detalhe})` : ''));
@@ -666,9 +677,34 @@ async function trocarPessoa(id) {
   mostrarFala(oi);
   voltarAoNeutroDepois(3);
   if (config.falarRespostas && voz.suportado) {
-    voz.falar(oi, { aoComecar: () => olhos.setFalando(true), aoTerminar: () => olhos.setFalando(false) });
+    await voz.falar(oi, { aoComecar: () => olhos.setFalando(true), aoTerminar: () => olhos.setFalando(false) });
   }
+  avisarLembretes();
 }
+
+/** Se chegou a hora de algum lembrete de quem está falando, o robô avisa */
+async function avisarLembretes() {
+  if (ocupado || ouvido.ativo || voz.falando || !escolha.hidden) return;
+  const vencidos = memoria.lembretesVencidos();
+  if (!vencidos.length) return;
+  memoria.marcarAvisados(vencidos);
+  const nome = memoria.atual.nome;
+  const texto = vencidos.length === 1
+    ? `${nome}, você me pediu para lembrar: ${vencidos[0].texto}.`
+    : `${nome}, tenho ${vencidos.length} lembretes para você: ${vencidos.map((l) => l.texto).join('; ')}.`;
+  // Entra no histórico, para a IA saber que já avisou
+  cerebro.historico.push({ role: 'user', content: '(o robô avisou os lembretes)' }, { role: 'assistant', content: '[surpreso] ' + texto });
+  mudarEmocao('surpreso', false);
+  olhos.piscar();
+  mostrarFala('⏰ ' + texto);
+  corpo.enviar('gesto', 'sim');
+  if (config.falarRespostas && voz.suportado) {
+    await voz.falar(texto, { aoComecar: () => olhos.setFalando(true), aoTerminar: () => olhos.setFalando(false) });
+  }
+  voltarAoNeutroDepois(4);
+}
+// Confere os lembretes a cada 30 segundos, enquanto o app está aberto
+setInterval(avisarLembretes, 30 * 1000);
 
 botaoPessoa.addEventListener('click', abrirEscolha);
 escolha.addEventListener('click', (e) => { if (e.target === escolha) escolha.hidden = true; });
@@ -810,6 +846,20 @@ function desenharPessoas() {
     });
     resumos.append(s2, ul2);
     cartao.appendChild(resumos);
+
+    // Lembretes
+    const lembretes = document.createElement('details');
+    const s3 = document.createElement('summary');
+    const lista = p.lembretes || [];
+    s3.textContent = `Lembretes (${lista.filter((l) => !l.feito).length} marcados)`;
+    const ul3 = document.createElement('ul');
+    lista.forEach((l, i) => {
+      const [dia, hora] = l.quando.split(' ');
+      const quando = dia.split('-').reverse().join('/') + (hora ? ' ' + hora : '');
+      ul3.appendChild(itemApagavel(`${l.feito ? '✔' : '⏰'} ${quando}: ${l.texto}`, () => { memoria.apagarLembrete(p.id, i); desenharPessoas(); }));
+    });
+    lembretes.append(s3, ul3);
+    cartao.appendChild(lembretes);
 
     // Apagar
     const linhaBotoes = document.createElement('div');

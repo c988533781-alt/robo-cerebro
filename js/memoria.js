@@ -2,8 +2,9 @@
  * memoria.js — A memória de longo prazo do robô.
  *
  * Cada pessoa da família tem a sua própria memória:
- *   - notas:    coisas importantes que o robô aprendeu ("gosta de dinossauros")
- *   - resumos:  um resumo curtinho de cada conversa
+ *   - notas:      coisas importantes que o robô aprendeu ("gosta de dinossauros")
+ *   - resumos:    um resumo curtinho de cada conversa
+ *   - lembretes:  coisas para avisar numa data ("amanhã: levar o documento")
  *
  * 🔒 Privacidade:
  *   - Tudo fica guardado SÓ neste celular (localStorage). Nada vai para o GitHub.
@@ -15,8 +16,33 @@
 
 const MEMORIA_CHAVE_ARMAZENAMENTO = 'robo.memoria';
 const MAX_NOTAS_POR_PESSOA = 60;     // quando passar disso, as mais antigas saem
-const MAX_RESUMOS_POR_PESSOA = 20;
+const MAX_RESUMOS_POR_PESSOA = 300;  // texto ocupa quase nada: dá para guardar meses de conversa
 const RESUMOS_PARA_IA = 5;           // quantos resumos recentes vão junto na conversa
+const RESUMOS_ACHADOS_NA_BUSCA = 5;  // mais quantos resumos antigos, achados pela busca
+const MAX_LEMBRETES_POR_PESSOA = 50;
+
+// Palavras muito comuns, que não ajudam a buscar
+const PALAVRAS_VAZIAS = new Set(('que para com uma uns umas por pra pro dos das nos nas num numa ele ela eles elas voce ' +
+  'voces isso isto aquilo esse essa este esta como mais mas sobre quando onde qual quais quem tem tinha foi ser estava ' +
+  'lembra lembrar lembro sabe falei falou disse conversa conversamos aquele aquela meu minha seu sua dia vez').split(' '));
+
+/** Tira acentos, deixa minúsculo e separa as palavras importantes */
+function palavrasDe(texto) {
+  return (texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .split(/[^a-z0-9]+/).filter((p) => p.length >= 3 && !PALAVRAS_VAZIAS.has(p));
+}
+
+/** Quantas palavras da pergunta aparecem no texto (comparando o começo: "dinossauro" acha "dinossauros") */
+function pontosDaBusca(palavrasPergunta, texto) {
+  const doTexto = palavrasDe(texto).map((p) => p.slice(0, 5));
+  return palavrasPergunta.filter((p) => doTexto.includes(p.slice(0, 5))).length;
+}
+
+/** "2026-12-08 08:00" ou "2026-12-08" → Date */
+function dataDoLembrete(quando) {
+  const [dia, hora = '00:00'] = quando.split(' ');
+  return new Date(`${dia}T${hora}:00`);
+}
 
 // ---------------------------------------------------------------------------
 // Filtro de segurança: o que NUNCA pode ser gravado
@@ -79,7 +105,7 @@ class Memoria {
   get atual() { return this.pessoa(this.pessoaAtual); }
 
   adicionarPessoa(nome, emoji = '🙂') {
-    const p = { id: 'p' + Date.now().toString(36), nome: nome.trim(), emoji: emoji.trim() || '🙂', notas: [], resumos: [] };
+    const p = { id: 'p' + Date.now().toString(36), nome: nome.trim(), emoji: emoji.trim() || '🙂', notas: [], resumos: [], lembretes: [] };
     this.dados.pessoas.push(p);
     this._salvar();
     return p;
@@ -143,11 +169,52 @@ class Memoria {
 
   esquecerTudo(pessoaId) {
     const p = this.pessoa(pessoaId);
-    if (p) { p.notas = []; p.resumos = []; this._salvar(); }
+    if (p) { p.notas = []; p.resumos = []; p.lembretes = []; this._salvar(); }
   }
 
-  /** O texto que vai junto para a IA: só a memória de quem está falando */
-  paraIA() {
+  // ---------------- Lembretes ----------------
+  /** quando = "AAAA-MM-DD" ou "AAAA-MM-DD HH:MM". Devolve true se guardou. */
+  adicionarLembrete(quando, texto, pessoaId = this.pessoaAtual) {
+    const p = this.pessoa(pessoaId);
+    quando = (quando || '').trim().replace('T', ' ');
+    texto = (texto || '').replace(/\s+/g, ' ').trim();
+    if (!p || !texto || texto.length > 200) return false;
+    if (!/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/.test(quando) || isNaN(dataDoLembrete(quando))) return false;
+    if (pareceSensivel(texto)) return false;
+    p.lembretes = p.lembretes || [];
+    if (p.lembretes.some((l) => !l.feito && l.quando === quando && l.texto.toLowerCase() === texto.toLowerCase())) return false;
+    p.lembretes.push({ quando, texto, feito: false });
+    p.lembretes.sort((a, b) => dataDoLembrete(a.quando) - dataDoLembrete(b.quando));
+    while (p.lembretes.length > MAX_LEMBRETES_POR_PESSOA) {
+      const i = p.lembretes.findIndex((l) => l.feito);
+      p.lembretes.splice(i >= 0 ? i : 0, 1);
+    }
+    return this._salvar();
+  }
+
+  /** Lembretes de quem está falando que já chegaram na hora e ainda não foram avisados */
+  lembretesVencidos() {
+    const p = this.atual;
+    if (!p || !p.lembretes) return [];
+    const agora = new Date();
+    return p.lembretes.filter((l) => !l.feito && dataDoLembrete(l.quando) <= agora);
+  }
+
+  marcarAvisados(lista) {
+    for (const l of lista) l.feito = true;
+    this._salvar();
+  }
+
+  apagarLembrete(pessoaId, indice) {
+    const p = this.pessoa(pessoaId);
+    if (p && p.lembretes) { p.lembretes.splice(indice, 1); this._salvar(); }
+  }
+
+  /**
+   * O texto que vai junto para a IA: só a memória de quem está falando.
+   * pergunta = o que a pessoa acabou de dizer (para buscar conversas antigas parecidas)
+   */
+  paraIA(pergunta = '') {
     const p = this.atual;
     if (!p) {
       return this.pessoas.length
@@ -161,13 +228,37 @@ class Memoria {
     } else {
       linhas.push(`Você ainda não sabe nada sobre ${p.nome}. Vá conhecendo aos poucos.`);
     }
-    const resumos = p.resumos.slice(-RESUMOS_PARA_IA);
+    // Resumos: os mais recentes + os antigos que combinam com a pergunta (busca na memória)
+    const recentes = p.resumos.slice(-RESUMOS_PARA_IA);
+    const palavras = palavrasDe(pergunta);
+    const achados = palavras.length
+      ? p.resumos.slice(0, -RESUMOS_PARA_IA)
+          .map((r) => ({ r, pontos: pontosDaBusca(palavras, r.texto) }))
+          .filter((x) => x.pontos > 0)
+          .sort((a, b) => b.pontos - a.pontos)
+          .slice(0, RESUMOS_ACHADOS_NA_BUSCA)
+          .map((x) => x.r)
+      : [];
+    const resumos = [...achados, ...recentes].sort((a, b) => new Date(a.data) - new Date(b.data));
     if (resumos.length) {
       linhas.push('Conversas anteriores (da mais antiga para a mais nova):');
       for (const r of resumos) {
         const dia = new Date(r.data).toLocaleDateString('pt-BR');
         linhas.push(`- ${dia}: ${r.texto}`);
       }
+    }
+    if (p.resumos.length > resumos.length) {
+      linhas.push(`(Você guarda ${p.resumos.length} conversas no total; aqui estão só as recentes e as que combinam com o assunto.)`);
+    }
+    const pendentes = (p.lembretes || []).filter((l) => !l.feito);
+    if (pendentes.length) {
+      linhas.push('Lembretes marcados (ainda vão ser avisados):');
+      for (const l of pendentes) linhas.push(`- ${l.quando}: ${l.texto}`);
+    }
+    const avisados = (p.lembretes || []).filter((l) => l.feito).slice(-5);
+    if (avisados.length) {
+      linhas.push('Lembretes já avisados (os últimos):');
+      for (const l of avisados) linhas.push(`- ${l.quando}: ${l.texto}`);
     }
     return linhas.join('\n');
   }
