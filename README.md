@@ -108,6 +108,30 @@ robo.dizer('Olá')      // fala em voz alta, sem perguntar à IA
 Em `js/olhos.js`, na lista `EMOCOES`, copie uma linha, dê um nome novo e mude os números.
 Depois coloque o nome bonito em `NOMES_EMOCOES`.
 
+## Guardar uma cópia do projeto (backup)
+
+O projeto está no GitHub, mas é bom ter uma cópia no computador também.
+
+**Cópia completa, com todo o histórico** (no terminal):
+
+```bash
+git clone https://github.com/c988533781-alt/robo-cerebro.git ~/robo-cerebro
+```
+
+Para atualizar essa cópia depois de novas mudanças:
+
+```bash
+cd ~/robo-cerebro && git pull
+```
+
+**Cópia simples (zip):** no GitHub, botão verde **Code → Download ZIP**.
+
+**Dica:** de vez em quando copie a pasta `~/robo-cerebro` para um pendrive, HD externo ou Google Drive. Assim, se o disco do computador estragar, a cópia não some junto.
+
+**O que NÃO está no GitHub (guarde à parte):**
+- **Chave da IA (Groq ou Claude):** fica só no navegador do celular, de propósito. Guarde num gerenciador de senhas. Se perder, é só gerar outra no site.
+- **Memória do robô:** fica só no celular. Em **🧠 Família e memória → 💾 Salvar cópia**, guarde o arquivo `.robo` no computador. Anote também a senha, porque sem ela o arquivo não abre.
+
 ## Próximas etapas
 
 - [x] 1. Olhos animados
