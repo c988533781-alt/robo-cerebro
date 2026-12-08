@@ -901,14 +901,28 @@ document.getElementById('memExportar').addEventListener('click', async () => {
   memStatus.textContent = 'Trancando a cópia...';
   const conteudo = await memoria.exportar(senhaAberta);
   const dia = new Date().toISOString().slice(0, 10);
+  const nome = `robo-memoria-${dia}.robo`;
+  // No app instalado (PWA) o Android costuma ignorar o download direto.
+  // Então primeiro tenta o menu "Compartilhar" (Drive, Arquivos, WhatsApp...) e só depois o download comum.
+  try {
+    const arquivo = new File([conteudo], nome, { type: 'application/octet-stream' });
+    if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+      await navigator.share({ files: [arquivo], title: 'Cópia da memória do robô' });
+      memStatus.textContent = `✔ Cópia enviada pelo menu (${nome}). Escolha "Arquivos"/"Drive" para guardar.`;
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') { memStatus.textContent = 'Cópia cancelada.'; return; }
+    // qualquer outro erro: cai para o download comum abaixo
+  }
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([conteudo], { type: 'application/json' }));
-  link.download = `robo-memoria-${dia}.robo`;
+  link.href = URL.createObjectURL(new Blob([conteudo], { type: 'application/octet-stream' }));
+  link.download = nome;
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-  memStatus.textContent = `✔ Cópia salva em Downloads (robo-memoria-${dia}.robo). Passe para o pendrive pelo app Arquivos.`;
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  memStatus.textContent = `✔ Cópia salva em Downloads (${nome}). Se não aparecer, abra o robô pelo Chrome (não pelo ícone) e tente de novo.`;
 });
 
 document.getElementById('memImportar').addEventListener('click', () => memArquivo.click());
