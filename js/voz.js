@@ -76,6 +76,112 @@ class Ouvido {
   }
 }
 
+/**
+ * Vigia: fica escutando em segundo plano até ouvir o NOME do robô
+ * ("Robô", "Ei Robô, que horas são?"). Aí avisa o programa principal.
+ * Usa o mesmo reconhecimento de voz do Chrome (precisa de internet).
+ * Só um reconhecimento pode ficar ligado por vez, então o programa principal
+ * desliga o vigia enquanto o robô ouve, pensa ou fala.
+ */
+class Vigia {
+  constructor() {
+    this.SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    this.suportado = !!this.SR;
+    this.ativo = false;        // está escutando agora
+    this.querer = false;       // deve continuar tentando (reinicia sozinho)
+    this.rec = null;
+    this.palavras = ['robo'];  // nomes que chamam o robô (sem acento, minúsculas)
+    this.aoChamar = null;      // aoChamar(restoDaFrase)
+    this.aoErro = null;        // aoErro('mic-bloqueado' | ...)
+    this.falhas = 0;
+    this.timer = null;
+  }
+
+  static limpar(t) {
+    return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+
+  /** Procura o nome no texto. Devolve o que foi dito depois dele, ou null se não achou. */
+  procurar(texto) {
+    const t = Vigia.limpar(texto);
+    for (const p of this.palavras) {
+      const m = new RegExp('(?<![a-z])' + p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z])').exec(t);
+      if (m) return t.slice(m.index + m[0].length).replace(/^[\s,.!?:;-]+/, '').trim();
+    }
+    return null;
+  }
+
+  iniciar() {
+    if (!this.suportado) return;
+    this.querer = true;
+    if (this.ativo || this.timer) return;
+    this._abrir();
+  }
+
+  parar() {
+    this.querer = false;
+    clearTimeout(this.timer);
+    this.timer = null;
+    if (this.rec) {
+      const r = this.rec;
+      this.rec = null;
+      r.onend = r.onerror = r.onresult = null;
+      try { r.abort(); } catch (_) {}
+    }
+    this.ativo = false;
+  }
+
+  _abrir() {
+    this.timer = null;
+    if (!this.querer || this.ativo) return;
+    const rec = new this.SR();
+    rec.lang = 'pt-BR';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    let chamou = false;
+
+    rec.onresult = (e) => {
+      if (chamou) return;
+      let texto = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) texto += e.results[i][0].transcript + ' ';
+      const resto = this.procurar(texto);
+      if (resto === null) return;
+      this.falhas = 0;
+      // Se ainda não terminou a frase, espera o resultado final para pegar o pedido inteiro
+      const final = e.results[e.results.length - 1].isFinal;
+      if (!resto && !final) return;
+      chamou = true;
+      this.parar();
+      if (this.aoChamar) this.aoChamar(resto);
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        this.parar();
+        if (this.aoErro) this.aoErro('mic-bloqueado');
+      } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+        this.falhas++;
+      }
+    };
+    rec.onend = () => {
+      this.ativo = false;
+      this.rec = null;
+      if (!this.querer || chamou) return;
+      // Reinicia sozinho (o Chrome encerra de tempos em tempos); espera mais se estiver dando erro
+      this.timer = setTimeout(() => this._abrir(), Math.min(300 + this.falhas * 1500, 10000));
+    };
+    this.rec = rec;
+    try {
+      rec.start();
+      this.ativo = true;
+    } catch (_) {
+      this.rec = null;
+      this.falhas++;
+      this.timer = setTimeout(() => this._abrir(), 2000);
+    }
+  }
+}
+
 class Voz {
   constructor() {
     this.suportado = 'speechSynthesis' in window;

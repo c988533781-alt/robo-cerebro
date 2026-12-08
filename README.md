@@ -30,6 +30,7 @@ robo-cerebro/
 - **🎤 Microfone**: toque e fale. Ele mostra o que entendeu, responde e **fala a resposta em voz alta** (os olhos "pulam" enquanto ele fala). Tocar de novo enquanto ele ouve = "terminei de falar".
 - **📷 Câmera**: liga a câmera da frente. Aparece uma miniatura no canto. Com ela ligada, cada mensagem leva uma foto e a IA comenta o que vê.
   Se você perguntar "o que você está vendo?" com a câmera desligada, ele liga sozinho.
+- **Chamar pelo nome** (na engrenagem, ligado por padrão): sem apertar nada, é só dizer **"Robô"** (ou o nome que você deu a ele). Ele acorda e ouve. Dá para falar tudo de uma vez: *"Robô, que horas são?"*. O 🎤 ganha um contorno azul quando ele está de ouvido atento. Ele só escuta quando está parado (não escuta a própria voz) e precisa da tela ligada, internet e microfone liberado. No Android o Chrome pode fazer um "blip" cada vez que reinicia a escuta.
 - **Modo conversa** (na engrenagem): depois de responder, ele já volta a ouvir. Diga "tchau" para parar.
 - **Engrenagem ⚙**: nome do robô, quem pensa (Groq ou Claude), chave, modelo, falar em voz alta, modo conversa, câmera da frente/de trás, conversa nova, apagar chave
 

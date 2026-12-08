@@ -47,6 +47,7 @@ const cfgDicaChave = document.getElementById('cfgDicaChave');
 const cfgStatus = document.getElementById('cfgStatus');
 const cfgFalar = document.getElementById('cfgFalar');
 const cfgModoConversa = document.getElementById('cfgModoConversa');
+const cfgChamarPeloNome = document.getElementById('cfgChamarPeloNome');
 const cfgCamera = document.getElementById('cfgCamera');
 
 // ---------------------------------------------------------------------------
@@ -65,6 +66,7 @@ let config = carregarConfig();
 const memoria = new Memoria();
 const cerebro = new Cerebro(() => config, (pergunta) => [memoria.paraIA(pergunta), corpoParaIA()].filter(Boolean).join('\n\n'));
 const ouvido = new Ouvido();
+const vigia = new Vigia();
 const voz = new Voz();
 const aplicarVoz = () => voz.configurar({ nome: config.vozNome, velocidade: config.vozVelocidade, tom: config.vozTom });
 aplicarVoz();
@@ -123,6 +125,7 @@ const PEDIU_PARA_VER = /(?<!\p{L})(v[eê]|vendo|enxerga\p{L}*|olha (isso|aqui|s[
 function atualizarBotoes() {
   botaoEnviar.disabled = ocupado;
   botaoMic.classList.toggle('ativo', ouvido.ativo);
+  botaoMic.classList.toggle('vigiando', vigia.ativo);
   botaoCamera.classList.toggle('ativo', camera.ligada);
   previa.hidden = !camera.ligada;
 }
@@ -254,6 +257,51 @@ async function comecarAOuvir() {
 }
 
 botaoMic.addEventListener('click', comecarAOuvir);
+
+// ---------------------------------------------------------------------------
+// Chamar pelo nome: o robô fica escutando e acorda quando ouve "Robô"
+// (ou o nome que você deu a ele). Não precisa apertar o 🎤.
+// ---------------------------------------------------------------------------
+let micBloqueadoNoVigia = false;
+
+function palavrasDeChamada() {
+  const nome = Vigia.limpar(config.nome || '').replace(/[^a-z0-9 ]/g, '').trim();
+  const lista = new Set(['robo']);
+  if (nome) lista.add(nome);
+  return [...lista];
+}
+
+vigia.aoChamar = (resto) => {
+  voz.calar();
+  if (resto.length > 2) {
+    // "Robô, que horas são?" → já responde ao pedido
+    mudarEmocao('ouvindo', false);
+    mostrarFala(resto);
+    enviarMensagem(resto, { veioDaVoz: true });
+  } else {
+    // Só chamou: fica ouvindo o pedido
+    setTimeout(() => comecarAOuvir(), 250);
+  }
+};
+vigia.aoErro = () => {
+  micBloqueadoNoVigia = true;
+  mostrarFala('Para eu te ouvir sem apertar nada, libere o microfone nas permissões do site (cadeado ao lado do endereço).', true);
+};
+
+// A cada segundo vê se o vigia deve estar ligado: só quando o robô está parado
+// (senão ele escutaria a própria voz ou brigaria com o 🎤 pelo microfone).
+setInterval(() => {
+  const deve = config.chamarPeloNome && vigia.suportado && !micBloqueadoNoVigia && !primeiroToque &&
+    !ouvido.ativo && !ocupado && !voz.falando && !dancando &&
+    painel.hidden && painelMemoria.hidden && escolha.hidden && document.visibilityState === 'visible';
+  if (deve) {
+    vigia.palavras = palavrasDeChamada();
+    vigia.iniciar();
+  } else if (vigia.querer || vigia.ativo) {
+    vigia.parar();
+  }
+  atualizarBotoes();
+}, 1000);
 
 // ---------------------------------------------------------------------------
 // Câmera
@@ -451,6 +499,7 @@ function abrirPainel(aviso = '') {
   cfgTom.value = config.vozTom;
   mostrarValoresVoz();
   cfgModoConversa.checked = config.modoConversa;
+  cfgChamarPeloNome.checked = config.chamarPeloNome;
   cfgCamera.value = config.camera;
   mostrarProvedor();
   if (aviso) {
@@ -500,6 +549,7 @@ document.getElementById('cfgSalvar').addEventListener('click', () => {
   rascunho.vozVelocidade = Number(cfgVelocidade.value);
   rascunho.vozTom = Number(cfgTom.value);
   rascunho.modoConversa = cfgModoConversa.checked;
+  rascunho.chamarPeloNome = cfgChamarPeloNome.checked;
   const trocouCamera = rascunho.camera !== cfgCamera.value;
   rascunho.camera = cfgCamera.value;
   const trocouProvedor = config.provedor !== id;

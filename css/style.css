@@ -230,6 +230,7 @@ body {
   border-color: #5ff3ff;
   box-shadow: 0 0 12px #5ff3ff;
 }
+#microfone.vigiando { box-shadow: 0 0 0 2px rgba(120, 220, 255, 0.55); }
 #microfone.ativo { animation: pulsar 1s ease-in-out infinite; }
 @keyframes pulsar {
   0%, 100% { transform: scale(1); }
