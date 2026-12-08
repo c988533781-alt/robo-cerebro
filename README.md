@@ -2,7 +2,7 @@
 
 Cérebro do robô rodando no celular (moto g05), com a IA pela nuvem (Groq grátis ou Claude) e um ESP32 como corpo.
 
-**Etapa atual: 5 — Memória e corpo ESP32 ✅ (falta testar no hardware) · próxima: 6 — Mecânica**
+**Etapa atual: 5 — Memória e corpo ESP32 ✅ (falta testar no hardware) · próxima: 6 — Mãos livres + mecânica**
 
 ## Arquivos
 
@@ -140,4 +140,22 @@ cd ~/robo-cerebro && git pull
 - [x] 3. Voz (ouvir e falar) e câmera
 - [x] 4. Memória do robô (por pessoa, com senha, backup criptografado, lembretes)
 - [x] 5. ESP32 + Bluetooth (sensor, LEDs, botão, servo, backup no cartão SD) — ver `corpo-esp32/LIGACOES.md`
-- [ ] 6. Mecânica
+- [ ] 6. Mãos livres + mecânica (detalhes abaixo)
+
+### Etapa 6 — organização
+
+**6A. Mãos livres (sem encostar no celular)**
+- [x] Chamar pelo nome ("Robô, ...") no celular — feito, versão 4.5
+- [ ] **Testar no moto g05** e anotar o que acontece: acorda de longe? confunde com outras palavras? o "blip" do Chrome incomoda? fica ligado quando a tela apaga?
+- [ ] Ajustar o que o teste mostrar (nomes parecidos que ele ouve errado, tempo de espera, avisos na tela)
+- [ ] Quando o celular estiver no corpo: conferir se a voz do motor/servo atrapalha a escuta
+- [ ] *Decisão futura:* microfone no ESP32 com palavra de ativação própria (não depende da tela ligada nem do Chrome). Só vale a pena se o teste do 6A mostrar que o Chrome não aguenta.
+
+**6B. Mecânica** (precisa das suas decisões antes de codar)
+- [ ] Definir o formato do corpo: só cabeça que gira (servo SG90 já previsto) ou também rodas/braços?
+- [ ] Lista de peças extras e ligações novas em `corpo-esp32/LIGACOES.md`
+- [ ] Novos gestos no `robo-corpo.ino` e nos comandos do cérebro
+- [ ] Suporte do celular (posição da câmera e do microfone)
+- [ ] Alimentação (bateria do corpo e carregamento do celular)
+
+**Ordem sugerida:** 6A primeiro (rápido, só testar), depois decidir o formato em 6B.
