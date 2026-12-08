@@ -10,7 +10,7 @@
  * passam direto, nunca são guardadas.
  */
 
-const CACHE = 'robo-v6';
+const CACHE = 'robo-v7';
 
 const ARQUIVOS = [
   './',
