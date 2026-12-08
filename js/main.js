@@ -263,6 +263,7 @@ botaoMic.addEventListener('click', comecarAOuvir);
 // (ou o nome que você deu a ele). Não precisa apertar o 🎤.
 // ---------------------------------------------------------------------------
 let micBloqueadoNoVigia = false;
+let precisaDeToque = false;   // o navegador recusou ouvir antes de qualquer toque: espera o primeiro toque
 
 function palavrasDeChamada() {
   const nome = Vigia.limpar(config.nome || '').replace(/[^a-z0-9 ]/g, '').trim();
@@ -284,6 +285,8 @@ vigia.aoChamar = (resto) => {
   }
 };
 vigia.aoErro = () => {
+  // Recusou antes do primeiro toque? Tenta de novo depois do toque, sem dar bronca.
+  if (primeiroToque && !precisaDeToque) { precisaDeToque = true; return; }
   micBloqueadoNoVigia = true;
   mostrarFala('Para eu te ouvir sem apertar nada, libere o microfone nas permissões do site (cadeado ao lado do endereço).', true);
 };
@@ -291,7 +294,7 @@ vigia.aoErro = () => {
 // A cada segundo vê se o vigia deve estar ligado: só quando o robô está parado
 // (senão ele escutaria a própria voz ou brigaria com o 🎤 pelo microfone).
 setInterval(() => {
-  const deve = config.chamarPeloNome && vigia.suportado && !micBloqueadoNoVigia && !primeiroToque &&
+  const deve = config.chamarPeloNome && vigia.suportado && !micBloqueadoNoVigia && !(precisaDeToque && primeiroToque) &&
     !ouvido.ativo && !ocupado && !voz.falando && !dancando &&
     painel.hidden && painelMemoria.hidden && escolha.hidden && document.visibilityState === 'visible';
   if (deve) {
