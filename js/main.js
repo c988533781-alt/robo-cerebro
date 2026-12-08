@@ -901,14 +901,28 @@ document.getElementById('memExportar').addEventListener('click', async () => {
   memStatus.textContent = 'Trancando a cópia...';
   const conteudo = await memoria.exportar(senhaAberta);
   const dia = new Date().toISOString().slice(0, 10);
+  const nome = `robo-memoria-${dia}.robo`;
+  // No app instalado (PWA) o Android costuma ignorar o download direto.
+  // Então primeiro tenta o menu "Compartilhar" (Drive, Arquivos, WhatsApp...) e só depois o download comum.
+  try {
+    const arquivo = new File([conteudo], nome, { type: 'application/octet-stream' });
+    if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+      await navigator.share({ files: [arquivo], title: 'Cópia da memória do robô' });
+      memStatus.textContent = `✔ Cópia enviada pelo menu (${nome}). Escolha "Arquivos"/"Drive" para guardar.`;
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') { memStatus.textContent = 'Cópia cancelada.'; return; }
+    // qualquer outro erro: cai para o download comum abaixo
+  }
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([conteudo], { type: 'application/json' }));
-  link.download = `robo-memoria-${dia}.robo`;
+  link.href = URL.createObjectURL(new Blob([conteudo], { type: 'application/octet-stream' }));
+  link.download = nome;
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-  memStatus.textContent = `✔ Cópia salva em Downloads (robo-memoria-${dia}.robo). Passe para o pendrive pelo app Arquivos.`;
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  memStatus.textContent = `✔ Cópia salva em Downloads (${nome}). Se não aparecer, abra o robô pelo Chrome (não pelo ícone) e tente de novo.`;
 });
 
 document.getElementById('memImportar').addEventListener('click', () => memArquivo.click());
@@ -1153,13 +1167,107 @@ document.addEventListener('pointerdown', async () => {
   await manterTelaLigada();
 }, { capture: true });
 
-// Toque nos olhos = "carinho": ele fica feliz por um instante
-canvas.addEventListener('pointerdown', () => {
-  if (ocupado) return;
-  olhos.piscar();
-  mudarEmocao('feliz', false);
-  voltarAoNeutroDepois(2.5);
+// ---------------------------------------------------------------------------
+// Toques e movimentos: o robô sente carinho, abraço, cutucada e susto
+//   toque rápido ........ feliz
+//   arrastar devagar .... carinho (feliz; se continuar, fica com sono) e os olhos seguem o dedo
+//   segurar ............. abraço (sono, olhos fechando)
+//   vários toques ....... 3 = desconfiado, 5 ou mais = bravo ("Ei, para!")
+//   pegar / balançar .... surpreso
+// ---------------------------------------------------------------------------
+const toque = { ativo: false, x0: 0, y0: 0, ultX: 0, ultY: 0, caminho: 0, inicio: 0, carinho: false, segurou: false, timerSegurar: null, toques: [] };
+const ocupadoComEmocao = () => ocupado || dancando;
+
+function reagir(emocao, segundos, frase) {
+  mudarEmocao(emocao, false);
+  voltarAoNeutroDepois(segundos);
+  if (frase && config.falarRespostas) {
+    voz.falar(frase, { aoComecar: () => olhos.setFalando(true), aoTerminar: () => olhos.setFalando(false) }).catch(() => {});
+  }
+}
+
+function olharParaODedo(e) {
+  const r = canvas.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width) * 2 - 1;
+  const y = ((e.clientY - r.top) / r.height) * 2 - 1;
+  olhos.olhar(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)));
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (ocupadoComEmocao()) return;
+  Object.assign(toque, { ativo: true, x0: e.clientX, y0: e.clientY, ultX: e.clientX, ultY: e.clientY, caminho: 0, inicio: performance.now(), carinho: false, segurou: false });
+  olharParaODedo(e);
+  clearTimeout(toque.timerSegurar);
+  toque.timerSegurar = setTimeout(() => {
+    // Segurou parado por quase 1 segundo = abraço
+    if (toque.ativo && toque.caminho < 25 && !ocupadoComEmocao()) {
+      toque.segurou = true;
+      clearTimeout(timerVoltarNeutro);
+      mudarEmocao('sono', false);
+    }
+  }, 900);
 });
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!toque.ativo || ocupadoComEmocao()) return;
+  toque.caminho += Math.hypot(e.clientX - toque.ultX, e.clientY - toque.ultY);
+  toque.ultX = e.clientX; toque.ultY = e.clientY;
+  olharParaODedo(e);
+  if (toque.caminho > 40 && !toque.segurou) {
+    clearTimeout(timerVoltarNeutro);
+    if (!toque.carinho) { toque.carinho = true; mudarEmocao('feliz', false); }
+    else if (performance.now() - toque.inicio > 3500) mudarEmocao('sono', false);   // muito carinho = soninho
+  }
+});
+
+function soltou() {
+  if (!toque.ativo) return;
+  toque.ativo = false;
+  clearTimeout(toque.timerSegurar);
+  if (ocupadoComEmocao()) return;
+  const agora = performance.now();
+  if (toque.segurou || toque.carinho) {
+    // Depois do abraço ou do carinho, ele fica mais um pouquinho com a emoção e volta ao normal
+    olhos.piscar();
+    voltarAoNeutroDepois(toque.segurou ? 3 : 2.5);
+    return;
+  }
+  // Toque rápido: conta quantos toques seguidos (janela de 2,5 segundos)
+  toque.toques = toque.toques.filter((t) => agora - t < 2500);
+  toque.toques.push(agora);
+  const n = toque.toques.length;
+  olhos.piscar();
+  if (n >= 5) { reagir('bravo', 3, 'Ei, para!'); toque.toques = []; }
+  else if (n >= 3) reagir('desconfiado', 2.5);
+  else reagir('feliz', 2.5);
+}
+canvas.addEventListener('pointerup', soltou);
+canvas.addEventListener('pointercancel', soltou);
+
+// Sensores de movimento: pegar ou balançar o celular = susto
+// (no Android/Chrome não pede permissão; onde pedir, o primeiro toque libera)
+let ultimoSusto = 0;
+function aoMexer(e) {
+  if (ocupadoComEmocao() || toque.ativo) return;
+  const a = e.acceleration;   // já sem a gravidade
+  if (!a || a.x == null) return;
+  const forca = Math.hypot(a.x, a.y, a.z);
+  const agora = performance.now();
+  if (forca > 14 && agora - ultimoSusto > 4000) {   // movimento brusco
+    ultimoSusto = agora;
+    olhos.piscar();
+    reagir('surpreso', 2.5);
+  }
+}
+function ligarSensores() {
+  if (!('DeviceMotionEvent' in window)) return;
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    DeviceMotionEvent.requestPermission().then((r) => { if (r === 'granted') window.addEventListener('devicemotion', aoMexer); }).catch(() => {});
+  } else {
+    window.addEventListener('devicemotion', aoMexer);
+  }
+}
+document.addEventListener('pointerdown', ligarSensores, { once: true });
 
 // ---------------------------------------------------------------------------
 // Teclado (para testar no PC): teclas 1 a 9 escolhem a emoção,

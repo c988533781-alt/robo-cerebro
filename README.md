@@ -2,7 +2,7 @@
 
 Cérebro do robô rodando no celular (moto g05), com a IA pela nuvem (Groq grátis ou Claude) e um ESP32 como corpo.
 
-**Etapa atual: 3 — Voz e câmera ✅**
+**Etapa atual: 5 — Memória e corpo ESP32 ✅ (falta testar no hardware) · próxima: 6 — Mecânica**
 
 ## Arquivos
 
@@ -113,6 +113,6 @@ Depois coloque o nome bonito em `NOMES_EMOCOES`.
 - [x] 1. Olhos animados
 - [x] 2. Conversa por texto com a IA (Groq ou Claude)
 - [x] 3. Voz (ouvir e falar) e câmera
-- [ ] 4. Memória do robô
-- [ ] 5. ESP32 + Bluetooth (olhos reagem ao sensor)
+- [x] 4. Memória do robô (por pessoa, com senha, backup criptografado, lembretes)
+- [x] 5. ESP32 + Bluetooth (sensor, LEDs, botão, servo, backup no cartão SD) — ver `corpo-esp32/LIGACOES.md`
 - [ ] 6. Mecânica
