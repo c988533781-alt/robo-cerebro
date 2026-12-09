@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 980" font-family="Helvetica,Arial,sans-serif">
+<rect width="100%" height="100%" fill="#f6f7f9"/>
+<text x="750" y="34" text-anchor="middle" font-size="26" font-weight="bold" fill="#1d2433">Robô com IA — Esquemático do corpo (ESP32-S3)</text>
+<rect x="740" y="52" width="120" height="86" rx="12" fill="#212529"/><rect x="748" y="60" width="104" height="70" rx="6" fill="#111"/>
+<circle cx="778" cy="95" r="9" fill="#fff"/><circle cx="822" cy="95" r="9" fill="#fff"/><circle cx="780" cy="97" r="4" fill="#111"/><circle cx="824" cy="97" r="4" fill="#111"/>
+<text x="720" y="80" font-size="12" text-anchor="end" fill="#1d2433" font-weight="bold">CELULAR (moto g05) = CÉREBRO</text>
+<text x="720" y="98" font-size="11" text-anchor="end" fill="#495057">olhos · voz · câmera</text>
+<text x="720" y="113" font-size="11" text-anchor="end" fill="#495057">memória · lembretes</text>
+<g fill="#d0ebff" stroke="#1971c2" stroke-width="2"><ellipse cx="1130" cy="100" rx="70" ry="30"/><ellipse cx="1090" cy="88" rx="38" ry="26"/><ellipse cx="1160" cy="84" rx="40" ry="26"/></g>
+<text x="1130" y="106" font-size="14" text-anchor="middle" fill="#1d2433" font-weight="bold">IA na nuvem</text>
+<text x="1130" y="138" font-size="11" text-anchor="middle" fill="#495057">Groq ou Claude</text>
+<polyline points="860,95 1060,95" fill="none" stroke="#1971c2" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="860,95 1060,95" stroke="#1971c2" stroke-width="3" stroke-dasharray="3 7" fill="none"/>
+<text x="960" y="86" font-size="12" text-anchor="middle" fill="#1971c2">internet (Wi-Fi/4G)</text>
+<path d="M786,197.2 Q800,181.8 814,197.2" fill="none" stroke="#1971c2" stroke-width="2.5"/>
+<path d="M774,194.8 Q800,166.2 826,194.8" fill="none" stroke="#1971c2" stroke-width="2.5"/>
+<path d="M762,192.4 Q800,150.6 838,192.4" fill="none" stroke="#1971c2" stroke-width="2.5"/>
+<text x="800" y="208" font-size="13" text-anchor="middle" fill="#1971c2" font-weight="bold">Bluetooth BLE  "Robo-Corpo"</text>
+<rect x="650" y="215" width="300" height="520" rx="14" fill="#0b6e4f" stroke="#073b2c" stroke-width="3"/>
+<rect x="755" y="229" width="90" height="60" rx="6" fill="#1b1b1b"/>
+<text x="800" y="265" font-size="14" text-anchor="middle" fill="#fff" font-weight="bold">ESP32-S3</text>
+<text x="800" y="307" font-size="10" text-anchor="middle" fill="#cfd">placa N16R8 (16MB + 8MB PSRAM)</text>
+<text x="800" y="665" font-size="11" text-anchor="middle" fill="#fff">LED da própria placa:</text>
+<text x="800" y="681" font-size="11" text-anchor="middle" fill="#ffc9c9">vermelho fraco = esperando</text>
+<text x="800" y="696" font-size="11" text-anchor="middle" fill="#c9ffd9">verde = conectado · azul = falando</text>
+<rect x="745" y="727" width="110" height="26" rx="5" fill="#adb5bd" stroke="#495057" stroke-width="2"/>
+<text x="800" y="745" font-size="11" text-anchor="middle" fill="#212529" font-weight="bold">USB-C</text>
+<text x="800" y="612" text-anchor="middle" font-size="11" fill="#ffd43b">⚠ GPIO 26–37 reservados (memória): não usar</text>
+<rect x="642" y="242" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="668" y="254" font-size="12" text-anchor="start" fill="#fff" font-weight="bold">3V3</text>
+<rect x="642" y="282" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="668" y="294" font-size="12" text-anchor="start" fill="#fff" font-weight="bold">GND</text>
+<rect x="642" y="322" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="668" y="334" font-size="12" text-anchor="start" fill="#fff" font-weight="bold">GPIO 8</text>
+<rect x="642" y="362" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="668" y="374" font-size="12" text-anchor="start" fill="#fff" font-weight="bold">GPIO 9</text>
+<rect x="642" y="442" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="668" y="454" font-size="12" text-anchor="start" fill="#fff" font-weight="bold">GPIO 4</text>
+<rect x="642" y="502" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="668" y="514" font-size="12" text-anchor="start" fill="#fff" font-weight="bold">GPIO 5</text>
+<rect x="642" y="562" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="668" y="574" font-size="12" text-anchor="start" fill="#fff" font-weight="bold">GPIO 6</text>
+<rect x="642" y="632" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="668" y="644" font-size="12" text-anchor="start" fill="#fff" font-weight="bold">GPIO 7</text>
+<rect x="946" y="242" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="932" y="254" font-size="12" text-anchor="end" fill="#fff" font-weight="bold">5V</text>
+<rect x="946" y="282" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="932" y="294" font-size="12" text-anchor="end" fill="#fff" font-weight="bold">GND</text>
+<rect x="946" y="342" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="932" y="354" font-size="12" text-anchor="end" fill="#fff" font-weight="bold">GPIO 10</text>
+<rect x="946" y="462" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="932" y="474" font-size="12" text-anchor="end" fill="#fff" font-weight="bold">GPIO 11</text>
+<rect x="946" y="502" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="932" y="514" font-size="12" text-anchor="end" fill="#fff" font-weight="bold">GPIO 12</text>
+<rect x="946" y="542" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="932" y="554" font-size="12" text-anchor="end" fill="#fff" font-weight="bold">GPIO 13</text>
+<rect x="946" y="582" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="932" y="594" font-size="12" text-anchor="end" fill="#fff" font-weight="bold">GPIO 14</text>
+<rect x="946" y="642" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="932" y="654" font-size="12" text-anchor="end" fill="#fff" font-weight="bold">5V</text>
+<rect x="946" y="682" width="12" height="16" fill="#ffd43b" stroke="#7a6200"/>
+<text x="932" y="694" font-size="12" text-anchor="end" fill="#fff" font-weight="bold">GND</text>
+<rect x="70" y="185" width="200" height="220" rx="10" fill="#e7f5ff" stroke="#343a40" stroke-width="2"/>
+<text x="170.0" y="207" font-size="15" text-anchor="middle" fill="#1d2433" font-weight="bold">Sensor VL53L0X</text>
+<text x="170.0" y="225" font-size="11" text-anchor="middle" fill="#495057">distância (tem alguém perto?)</text>
+<text x="262" y="254" font-size="12" text-anchor="end" fill="#1d2433" font-weight="bold">VIN</text>
+<circle cx="270" cy="250" r="5" fill="#fff" stroke="#343a40"/>
+<polyline points="270,250 650,250" fill="none" stroke="#e8590c" stroke-width="3" stroke-linejoin="round"/>
+<text x="460" y="244" font-size="11" text-anchor="middle" fill="#e8590c">3V3 (3,3 V)</text>
+<text x="262" y="294" font-size="12" text-anchor="end" fill="#1d2433" font-weight="bold">GND</text>
+<circle cx="270" cy="290" r="5" fill="#fff" stroke="#343a40"/>
+<polyline points="270,290 650,290" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<text x="460" y="284" font-size="11" text-anchor="middle" fill="#212529">GND</text>
+<text x="262" y="334" font-size="12" text-anchor="end" fill="#1d2433" font-weight="bold">SDA</text>
+<circle cx="270" cy="330" r="5" fill="#fff" stroke="#343a40"/>
+<polyline points="270,330 650,330" fill="none" stroke="#1971c2" stroke-width="3" stroke-linejoin="round"/>
+<text x="460" y="324" font-size="11" text-anchor="middle" fill="#1971c2">I2C dados</text>
+<text x="262" y="374" font-size="12" text-anchor="end" fill="#1d2433" font-weight="bold">SCL</text>
+<circle cx="270" cy="370" r="5" fill="#fff" stroke="#343a40"/>
+<polyline points="270,370 650,370" fill="none" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/>
+<text x="460" y="364" font-size="11" text-anchor="middle" fill="#f08c00">I2C relógio</text>
+<polyline points="650,450 560,450" fill="none" stroke="#868e96" stroke-width="3" stroke-linejoin="round"/>
+<rect x="475" y="441" width="85" height="18" rx="3" fill="#f1d9a8" stroke="#6b4e16" stroke-width="2"/>
+<text x="517" y="454" font-size="11" text-anchor="middle" fill="#1d2433">220 Ω</text>
+<polyline points="475,450 400,450" fill="none" stroke="#868e96" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="400,436 400,464 372,450" fill="#e03131" stroke="#212529" stroke-width="2"/><line x1="372" y1="436" x2="372" y2="464" stroke="#212529" stroke-width="3"/>
+<polyline points="372,450 340,450 340,456" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="340,456 340,464" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="322,464 358,464" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="328,469 352,469" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="334,474 346,474" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="300" y="454" font-size="12" text-anchor="end" fill="#1d2433" font-weight="bold">LED vermelho</text>
+<polyline points="650,510 560,510" fill="none" stroke="#868e96" stroke-width="3" stroke-linejoin="round"/>
+<rect x="475" y="501" width="85" height="18" rx="3" fill="#f1d9a8" stroke="#6b4e16" stroke-width="2"/>
+<text x="517" y="514" font-size="11" text-anchor="middle" fill="#1d2433">220 Ω</text>
+<polyline points="475,510 400,510" fill="none" stroke="#868e96" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="400,496 400,524 372,510" fill="#2f9e44" stroke="#212529" stroke-width="2"/><line x1="372" y1="496" x2="372" y2="524" stroke="#212529" stroke-width="3"/>
+<polyline points="372,510 340,510 340,516" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="340,516 340,524" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="322,524 358,524" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="328,529 352,529" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="334,534 346,534" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="300" y="514" font-size="12" text-anchor="end" fill="#1d2433" font-weight="bold">LED verde</text>
+<polyline points="650,570 560,570" fill="none" stroke="#868e96" stroke-width="3" stroke-linejoin="round"/>
+<rect x="475" y="561" width="85" height="18" rx="3" fill="#f1d9a8" stroke="#6b4e16" stroke-width="2"/>
+<text x="517" y="574" font-size="11" text-anchor="middle" fill="#1d2433">220 Ω</text>
+<polyline points="475,570 400,570" fill="none" stroke="#868e96" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="400,556 400,584 372,570" fill="#1971c2" stroke="#212529" stroke-width="2"/><line x1="372" y1="556" x2="372" y2="584" stroke="#212529" stroke-width="3"/>
+<polyline points="372,570 340,570 340,576" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="340,576 340,584" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="322,584 358,584" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="328,589 352,589" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="334,594 346,594" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="300" y="574" font-size="12" text-anchor="end" fill="#1d2433" font-weight="bold">LED azul</text>
+<polyline points="650,640 500,640" fill="none" stroke="#868e96" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="500" cy="640" r="5" fill="#fff" stroke="#212529"/>
+<line x1="500" y1="640" x2="440" y2="622" stroke="#212529" stroke-width="3"/><circle cx="420" cy="640" r="5" fill="#fff" stroke="#212529"/>
+<rect x="440" y="606" width="40" height="8" rx="3" fill="#868e96"/><line x1="460" y1="614" x2="460" y2="622" stroke="#868e96" stroke-width="3"/>
+<polyline points="420,640 340,640 340,646" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="340,646 340,654" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="322,654 358,654" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="328,659 352,659" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="334,664 346,664" fill="none" stroke="#212529" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="300" y="644" font-size="12" text-anchor="end" fill="#1d2433" font-weight="bold">Botão</text>
+<text x="460" y="666" font-size="10" text-anchor="middle" fill="#495057">(pino ↔ GND, pull-up interno)</text>
+<rect x="1230" y="185" width="210" height="200" rx="10" fill="#fff4e6" stroke="#343a40" stroke-width="2"/>
+<text x="1335.0" y="207" font-size="15" text-anchor="middle" fill="#1d2433" font-weight="bold">Servo SG90</text>
+<text x="1335.0" y="225" font-size="11" text-anchor="middle" fill="#495057">cabeça que gira (opcional)</text>
+<text x="1238" y="254" font-size="1" text-anchor="start" fill="#1d2433"></text>
+<circle cx="1230" cy="250" r="5" fill="#fff" stroke="#343a40"/>
+<text x="1242" y="254" font-size="12" text-anchor="start" fill="#1d2433" font-weight="bold">+ (vermelho)</text>
+<polyline points="950,250 1230,250" fill="none" stroke="#e03131" stroke-width="3" stroke-linejoin="round"/>
+<text x="1238" y="294" font-size="1" text-anchor="start" fill="#1d2433"></text>
+<circle cx="1230" cy="290" r="5" fill="#fff" stroke="#343a40"/>
+<text x="1242" y="294" font-size="12" text-anchor="start" fill="#1d2433" font-weight="bold">− (marrom)</text>
+<polyline points="950,290 1230,290" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<text x="1238" y="354" font-size="1" text-anchor="start" fill="#1d2433"></text>
+<circle cx="1230" cy="350" r="5" fill="#fff" stroke="#343a40"/>
+<text x="1242" y="354" font-size="12" text-anchor="start" fill="#1d2433" font-weight="bold">sinal (laranja)</text>
+<polyline points="950,350 1230,350" fill="none" stroke="#7048e8" stroke-width="3" stroke-linejoin="round"/>
+<text x="1090" y="344" font-size="11" text-anchor="middle" fill="#7048e8">PWM 50 Hz</text>
+<rect x="1230" y="405" width="210" height="335" rx="10" fill="#f3f0ff" stroke="#343a40" stroke-width="2"/>
+<text x="1335.0" y="427" font-size="15" text-anchor="middle" fill="#1d2433" font-weight="bold">Módulo micro SD</text>
+<text x="1335.0" y="445" font-size="11" text-anchor="middle" fill="#495057">backup criptografado da memória</text>
+<circle cx="1230" cy="470" r="5" fill="#fff" stroke="#343a40"/>
+<text x="1242" y="474" font-size="12" text-anchor="start" fill="#1d2433" font-weight="bold">MOSI</text>
+<polyline points="950,470 1230,470" fill="none" stroke="#2f9e44" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="1230" cy="510" r="5" fill="#fff" stroke="#343a40"/>
+<text x="1242" y="514" font-size="12" text-anchor="start" fill="#1d2433" font-weight="bold">SCK</text>
+<polyline points="950,510 1230,510" fill="none" stroke="#0c8599" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="1230" cy="550" r="5" fill="#fff" stroke="#343a40"/>
+<text x="1242" y="554" font-size="12" text-anchor="start" fill="#1d2433" font-weight="bold">MISO</text>
+<polyline points="950,550 1230,550" fill="none" stroke="#c2255c" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="1230" cy="590" r="5" fill="#fff" stroke="#343a40"/>
+<text x="1242" y="594" font-size="12" text-anchor="start" fill="#1d2433" font-weight="bold">CS</text>
+<polyline points="950,590 1230,590" fill="none" stroke="#862e9c" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="1230" cy="650" r="5" fill="#fff" stroke="#343a40"/>
+<text x="1242" y="654" font-size="12" text-anchor="start" fill="#1d2433" font-weight="bold">VCC</text>
+<polyline points="950,650 1230,650" fill="none" stroke="#e03131" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="1230" cy="690" r="5" fill="#fff" stroke="#343a40"/>
+<text x="1242" y="694" font-size="12" text-anchor="start" fill="#1d2433" font-weight="bold">GND</text>
+<polyline points="950,690 1230,690" fill="none" stroke="#212529" stroke-width="3" stroke-linejoin="round"/>
+<text x="1335" y="720" font-size="10" text-anchor="middle" fill="#495057">* 5V se tem o chip AMS1117; senão 3V3</text>
+<text x="1335" y="760" font-size="11" text-anchor="middle" fill="#495057">cartão em FAT32 · pasta /robo</text>
+<rect x="740" y="800" width="120" height="70" rx="6" fill="#dee2e6" stroke="#343a40" stroke-width="2"/><rect x="710" y="870" width="180" height="12" rx="4" fill="#adb5bd" stroke="#343a40" stroke-width="2"/>
+<text x="800" y="832" font-size="13" text-anchor="middle" fill="#1d2433" font-weight="bold">Computador</text>
+<text x="800" y="850" font-size="11" text-anchor="middle" fill="#495057">Arduino IDE</text>
+<polyline points="800,753 800,800" fill="none" stroke="#495057" stroke-width="4" stroke-linejoin="round"/>
+<text x="815" y="780" font-size="11" text-anchor="start" fill="#495057">cabo USB: gravar o programa, energia</text>
+<rect x="40" y="800" width="470" height="150" rx="10" fill="#fff" stroke="#ced4da"/>
+<text x="60" y="826" font-size="14" text-anchor="start" fill="#1d2433" font-weight="bold">Cores dos fios</text>
+<polyline points="60,848 94,848" fill="none" stroke="#e8590c" stroke-width="4" stroke-linejoin="round"/>
+<text x="104" y="852" font-size="12" text-anchor="start" fill="#1d2433">3V3 (3,3 V)</text>
+<polyline points="290,848 324,848" fill="none" stroke="#e03131" stroke-width="4" stroke-linejoin="round"/>
+<text x="334" y="852" font-size="12" text-anchor="start" fill="#1d2433">5V</text>
+<polyline points="60,868 94,868" fill="none" stroke="#212529" stroke-width="4" stroke-linejoin="round"/>
+<text x="104" y="872" font-size="12" text-anchor="start" fill="#1d2433">GND (terra)</text>
+<polyline points="290,868 324,868" fill="none" stroke="#1971c2" stroke-width="4" stroke-linejoin="round"/>
+<text x="334" y="872" font-size="12" text-anchor="start" fill="#1d2433">I2C dados SDA</text>
+<polyline points="60,888 94,888" fill="none" stroke="#f08c00" stroke-width="4" stroke-linejoin="round"/>
+<text x="104" y="892" font-size="12" text-anchor="start" fill="#1d2433">I2C relógio SCL</text>
+<polyline points="290,888 324,888" fill="none" stroke="#7048e8" stroke-width="4" stroke-linejoin="round"/>
+<text x="334" y="892" font-size="12" text-anchor="start" fill="#1d2433">Sinal do servo</text>
+<polyline points="60,908 94,908" fill="none" stroke="#2f9e44" stroke-width="4" stroke-linejoin="round"/>
+<text x="104" y="912" font-size="12" text-anchor="start" fill="#1d2433">SD: MOSI</text>
+<polyline points="290,908 324,908" fill="none" stroke="#0c8599" stroke-width="4" stroke-linejoin="round"/>
+<text x="334" y="912" font-size="12" text-anchor="start" fill="#1d2433">SD: SCK</text>
+<polyline points="60,928 94,928" fill="none" stroke="#c2255c" stroke-width="4" stroke-linejoin="round"/>
+<text x="104" y="932" font-size="12" text-anchor="start" fill="#1d2433">SD: MISO</text>
+<polyline points="290,928 324,928" fill="none" stroke="#862e9c" stroke-width="4" stroke-linejoin="round"/>
+<text x="334" y="932" font-size="12" text-anchor="start" fill="#1d2433">SD: CS</text>
+<text x="1000" y="830" font-size="12" text-anchor="start" fill="#c92a2a" font-weight="bold">Sempre ligue/desligue os fios com a placa fora do USB.</text>
+<text x="1000" y="850" font-size="12" text-anchor="start" fill="#495057">Sensor, servo e cartão SD são opcionais.</text>
+<text x="1000" y="870" font-size="12" text-anchor="start" fill="#495057">Etapa 6B (a definir): rodas/braços, bateria do corpo,</text>
+<text x="1000" y="888" font-size="12" text-anchor="start" fill="#495057">suporte do celular (câmera e microfone).</text>
+</svg>
