@@ -37,6 +37,7 @@ const CONFIG_PADRAO = {
   vozNome: '',             // nome da voz escolhida ('' = automática, em português)
   vozVelocidade: 1.05,     // 0.5 (devagar) até 2 (rápido)
   vozTom: 1.3,             // 0 (grossa) até 2 (fininha)
+  modoEscuta: 'auto',      // 'auto' | 'chrome' | 'gravacao' (microfone + Whisper do Groq, funciona no app instalado)
   chamarPeloNome: true,    // fica escutando o nome do robô ("Robô, ...") sem apertar nada
   modoConversa: false,     // depois de falar, já volta a ouvir sozinho
   camera: 'user',          // 'user' = câmera da frente | 'environment' = de trás

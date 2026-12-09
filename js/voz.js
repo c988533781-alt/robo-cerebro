@@ -12,6 +12,7 @@ class Ouvido {
     this.suportado = !!this.SR;
     this.ativo = false;
     this.rec = null;
+    this.ultimoErro = '';
   }
 
   /**
@@ -43,7 +44,7 @@ class Ouvido {
         }
         if (aoParcial) aoParcial((final + parcial).trim());
       };
-      rec.onerror = (e) => { erro = e.error; };
+      rec.onerror = (e) => { erro = e.error; this.ultimoErro = e.error; };
       rec.onend = () => {
         this.ativo = false;
         this.rec = null;
@@ -95,6 +96,7 @@ class Vigia {
     this.aoErro = null;        // aoErro('mic-bloqueado' | ...)
     this.falhas = 0;
     this.timer = null;
+    this.ultimoErro = '';
   }
 
   static limpar(t) {
@@ -156,11 +158,13 @@ class Vigia {
       if (this.aoChamar) this.aoChamar(resto);
     };
     rec.onerror = (e) => {
+      this.ultimoErro = e.error;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         this.parar();
         if (this.aoErro) this.aoErro('mic-bloqueado');
       } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
         this.falhas++;
+        if (this.falhas >= 4) { this.parar(); if (this.aoErro) this.aoErro('instavel'); }
       }
     };
     rec.onend = () => {
@@ -178,6 +182,286 @@ class Vigia {
       this.rec = null;
       this.falhas++;
       this.timer = setTimeout(() => this._abrir(), 2000);
+    }
+  }
+}
+
+/**
+ * Gravador: escuta pelo microfone do aparelho (getUserMedia), percebe quando
+ * você fala e transforma a fala em texto com o Whisper do Groq (grátis).
+ *
+ * Por quê? O reconhecimento de voz do Chrome funciona na página, mas costuma
+ * falhar dentro do app instalado (PWA). Já o microfone "cru" funciona nos dois.
+ * Precisa da chave do Groq e de internet.
+ */
+class Gravador {
+  constructor(obterChave) {
+    this.obterChave = obterChave;
+    this.suportado = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder && (window.AudioContext || window.webkitAudioContext));
+    this.stream = null;
+    this.ctx = null;
+    this.analisador = null;
+    this.atual = null;       // a captura em andamento
+    this.ultimoErro = '';
+  }
+
+  async _abrirMic() {
+    if (this.stream && this.stream.getTracks().some((t) => t.readyState === 'live')) return;
+    this.fechar();
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (e) {
+      this.ultimoErro = `${e.name || 'erro'}: ${e.message || ''}`;
+      if (e.name === 'NotAllowedError' || e.name === 'SecurityError') {
+        throw new ErroRobo('mic-bloqueado', 'O microfone está bloqueado. Libere nas permissões do app (Info do app → Permissões → Microfone).');
+      }
+      throw new ErroRobo('mic', 'Não consegui ligar o microfone.', this.ultimoErro);
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    this.ctx = new AC();
+    try { await this.ctx.resume(); } catch (_) {}
+    const fonte = this.ctx.createMediaStreamSource(this.stream);
+    this.analisador = this.ctx.createAnalyser();
+    this.analisador.fftSize = 1024;
+    fonte.connect(this.analisador);
+  }
+
+  /** Desliga o microfone */
+  fechar() {
+    if (this.atual) this.atual.cancelado = true;
+    if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
+    if (this.ctx) { try { this.ctx.close(); } catch (_) {} }
+    this.stream = this.ctx = this.analisador = null;
+  }
+
+  /** Cancela a captura em andamento (joga fora o que gravou) */
+  cancelar() {
+    if (this.atual) this.atual.cancelado = true;
+  }
+
+  /** "Terminei de falar": encerra a captura em andamento e usa o que já gravou */
+  terminar() {
+    if (this.atual) this.atual.terminar = true;
+  }
+
+  /**
+   * Espera você falar e grava até você ficar em silêncio.
+   * Devolve um Blob de áudio, ou null se ninguém falou.
+   */
+  async capturar({ esperaMs = 8000, maxMs = 12000, silencioMs = 1100 } = {}) {
+    await this._abrirMic();
+    if (this.ctx.state !== 'running') {
+      try { await this.ctx.resume(); } catch (_) {}
+      if (this.ctx.state !== 'running') throw new ErroRobo('precisa-toque', 'Toque na tela uma vez para eu poder ouvir.');
+    }
+    const stream = this.stream;
+    const analisador = this.analisador;
+    const buf = new Float32Array(analisador.fftSize);
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+    const eu = { cancelado: false, terminar: false };
+    this.atual = eu;
+
+    let rec = null;
+    let pedacos = [];
+    let inicioRec = 0;
+    const iniciarRec = () => {
+      const meusPedacos = [];
+      pedacos = meusPedacos;
+      rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      rec.ondataavailable = (e) => { if (e.data && e.data.size) meusPedacos.push(e.data); };
+      rec.start(250);
+      inicioRec = performance.now();
+    };
+    iniciarRec();
+
+    const t0 = performance.now();
+    let falando = false, inicioFala = 0, ultimaVoz = 0, seguidos = 0, piso = 0.008;
+
+    return new Promise((resolve) => {
+      let tm;
+      const fim = (usar) => {
+        clearInterval(tm);
+        if (this.atual === eu) this.atual = null;
+        const r = rec;
+        const duracao = ultimaVoz - inicioFala;
+        const finalizar = () => {
+          const ok = usar && pedacos.length && duracao > 350;
+          resolve(ok ? new Blob(pedacos, { type: (r && r.mimeType) || mime || 'audio/webm' }) : null);
+        };
+        if (r && r.state !== 'inactive') { r.onstop = finalizar; try { r.stop(); } catch (_) { finalizar(); } }
+        else finalizar();
+      };
+      tm = setInterval(() => {
+        if (eu.cancelado) return fim(false);
+        analisador.getFloatTimeDomainData(buf);
+        let soma = 0;
+        for (let i = 0; i < buf.length; i++) soma += buf[i] * buf[i];
+        const rms = Math.sqrt(soma / buf.length);
+        const agora = performance.now();
+        const limite = Math.max(0.02, piso * 3.5);
+        if (rms > limite) {
+          seguidos++;
+          ultimaVoz = agora;
+          if (!falando && seguidos >= 2) { falando = true; inicioFala = agora - 100; }
+        } else {
+          seguidos = 0;
+          if (!falando) piso = piso * 0.97 + rms * 0.03;   // aprende o barulho do ambiente
+        }
+        if (eu.terminar) return fim(falando);
+        if (!falando) {
+          // Sem fala ainda: recomeça a gravar de vez em quando para não guardar silêncio à toa
+          if (seguidos === 0 && agora - inicioRec > 1500) {
+            const velho = rec;
+            velho.ondataavailable = null;
+            try { velho.stop(); } catch (_) {}
+            iniciarRec();
+          }
+          if (agora - t0 > esperaMs) fim(false);
+        } else if (agora - ultimaVoz > silencioMs || agora - inicioFala > maxMs) {
+          fim(true);
+        }
+      }, 50);
+    });
+  }
+
+  /** Manda o áudio para o Whisper (Groq) e devolve o texto */
+  async transcrever(blob) {
+    const chave = this.obterChave();
+    if (!chave) {
+      throw new ErroRobo('sem-chave', 'Para eu te ouvir aqui no app, preciso da chave do Groq (grátis). Coloque na engrenagem ⚙.');
+    }
+    const ext = /mp4/.test(blob.type) ? 'm4a' : 'webm';
+    const form = new FormData();
+    form.append('file', blob, `fala.${ext}`);
+    form.append('model', 'whisper-large-v3-turbo');
+    form.append('language', 'pt');
+    form.append('response_format', 'json');
+    form.append('temperature', '0');
+    let r;
+    try {
+      r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + chave },
+        body: form,
+      });
+    } catch (e) {
+      this.ultimoErro = 'rede: ' + (e.message || e);
+      throw new ErroRobo('sem-internet', 'Para ouvir, eu preciso de internet.');
+    }
+    if (!r.ok) {
+      const corpo = await r.text().catch(() => '');
+      this.ultimoErro = `Groq ${r.status}: ${corpo.slice(0, 120)}`;
+      if (r.status === 401) throw new ErroRobo('chave-invalida', 'A chave do Groq não foi aceita. Confira na engrenagem ⚙.', corpo.slice(0, 200));
+      if (r.status === 429) throw new ErroRobo('limite', 'Passei do limite grátis de escuta do Groq por agora. Espere um pouco.', corpo.slice(0, 200));
+      throw new ErroRobo('whisper', 'Não consegui entender o áudio agora.', this.ultimoErro);
+    }
+    const dados = await r.json();
+    const texto = (dados.text || '').trim();
+    // O Whisper "inventa" frases quando só tem barulho
+    if (/legendas?\b|amara\.org|obrigad[oa] por assistir|inscreva-se|^[.\s…]*$/i.test(texto)) return '';
+    return texto;
+  }
+}
+
+/** Faz o mesmo que o Ouvido, mas usando o Gravador (Whisper) */
+class OuvidoGravado {
+  constructor(gravador) {
+    this.g = gravador;
+    this.suportado = gravador.suportado;
+    this.ativo = false;
+  }
+
+  async ouvir({ aoParcial } = {}) {
+    this.ativo = true;
+    try {
+      const blob = await this.g.capturar({ esperaMs: 7000, maxMs: 15000, silencioMs: 1300 });
+      if (!blob) return '';
+      if (aoParcial) aoParcial('…');
+      return await this.g.transcrever(blob);
+    } finally {
+      this.ativo = false;
+      this.g.fechar();
+    }
+  }
+
+  parar() { this.g.terminar(); }
+}
+
+/** Faz o mesmo que o Vigia ("Robô, ..."), mas usando o Gravador (Whisper) */
+class VigiaGravado {
+  constructor(gravador) {
+    this.g = gravador;
+    this.suportado = gravador.suportado;
+    this.ativo = false;
+    this.querer = false;
+    this.palavras = ['robo'];
+    this.aoChamar = null;
+    this.aoErro = null;
+    this.falhas = 0;
+    this.timer = null;
+    this.ultimoErro = '';
+  }
+
+  procurar(texto) { return Vigia.prototype.procurar.call(this, texto); }
+
+  iniciar() {
+    if (!this.suportado) return;
+    this.querer = true;
+    if (this.ativo || this.timer) return;
+    this._ciclo();
+  }
+
+  parar() {
+    this.querer = false;
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.g.cancelar();
+    this.g.fechar();
+    this.ativo = false;
+  }
+
+  async _ciclo() {
+    this.timer = null;
+    if (!this.querer || this.ativo) return;
+    this.ativo = true;
+    let blob = null;
+    try {
+      blob = await this.g.capturar({ esperaMs: 6000, maxMs: 9000, silencioMs: 900 });
+      this.falhas = 0;
+    } catch (e) {
+      this.ativo = false;
+      this.ultimoErro = e.codigo + ': ' + (e.detalhe || e.message);
+      if (['mic-bloqueado', 'precisa-toque'].includes(e.codigo)) {
+        this.parar();
+        if (this.aoErro) this.aoErro(e.codigo);
+        return;
+      }
+      this.falhas++;
+    }
+    this.ativo = false;
+    if (!this.querer) return;
+    if (blob) this._tratar(blob);   // transcreve em segundo plano, sem parar de escutar
+    this.timer = setTimeout(() => this._ciclo(), Math.min(50 + this.falhas * 2000, 15000));
+  }
+
+  async _tratar(blob) {
+    try {
+      const texto = await this.g.transcrever(blob);
+      if (!this.querer || !texto) return;
+      const resto = this.procurar(texto);
+      if (resto === null) return;
+      this.parar();
+      if (this.aoChamar) this.aoChamar(resto);
+    } catch (e) {
+      this.ultimoErro = e.codigo + ': ' + (e.detalhe || e.message);
+      if (['sem-chave', 'chave-invalida'].includes(e.codigo)) {
+        this.parar();
+        if (this.aoErro) this.aoErro(e.codigo);
+      } else {
+        this.falhas++;
+      }
     }
   }
 }

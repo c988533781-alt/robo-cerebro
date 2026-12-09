@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 // Guarda os últimos erros do programa (aparecem no "Testar tudo")
 // ---------------------------------------------------------------------------
-const VERSAO = '4.3 (07/12)';
+const VERSAO = '4.6 (09/12)';
 const errosRecentes = [];
 function anotarErro(texto) {
   errosRecentes.push(new Date().toLocaleTimeString('pt-BR') + ' — ' + texto);
@@ -49,6 +49,7 @@ const cfgFalar = document.getElementById('cfgFalar');
 const cfgModoConversa = document.getElementById('cfgModoConversa');
 const cfgChamarPeloNome = document.getElementById('cfgChamarPeloNome');
 const cfgCamera = document.getElementById('cfgCamera');
+const cfgModoEscuta = document.getElementById('cfgModoEscuta');
 
 // ---------------------------------------------------------------------------
 // Olhos e cérebro
@@ -65,8 +66,16 @@ olhos.setFalando = (ligado) => { _setFalando(ligado); corpo.enviar('falando', li
 let config = carregarConfig();
 const memoria = new Memoria();
 const cerebro = new Cerebro(() => config, (pergunta) => [memoria.paraIA(pergunta), corpoParaIA()].filter(Boolean).join('\n\n'));
-const ouvido = new Ouvido();
-const vigia = new Vigia();
+// Escuta: o reconhecimento do Chrome (funciona na página) ou o microfone + Whisper
+// do Groq (funciona também no app instalado). Veja escolherEscuta() mais abaixo.
+const chaveGroq = () => (config.chaves.groq || '').replace(/\s+/g, '');
+const ouvidoChrome = new Ouvido();
+const vigiaChrome = new Vigia();
+const ouvidoGravado = new OuvidoGravado(new Gravador(chaveGroq));
+const vigiaGravado = new VigiaGravado(new Gravador(chaveGroq));
+let ouvido = ouvidoChrome;
+let vigia = vigiaChrome;
+let usandoGravador = false;
 const voz = new Voz();
 const aplicarVoz = () => voz.configurar({ nome: config.vozNome, velocidade: config.vozVelocidade, tom: config.vozTom });
 aplicarVoz();
@@ -240,6 +249,14 @@ async function comecarAOuvir() {
   try {
     texto = await promessa;
   } catch (erro) {
+    atualizarBotoes();
+    // O Chrome não deixou ouvir? Tenta pelo microfone + Whisper (uma vez só)
+    if (!usandoGravador && config.modoEscuta !== 'chrome' && ['mic-bloqueado', 'mic', 'sem-internet'].includes(erro.codigo) &&
+        ouvidoGravado.suportado && chaveGroq() && !localStorage.getItem(CHAVE_CHROME_FALHOU)) {
+      localStorage.setItem(CHAVE_CHROME_FALHOU, '1');
+      escolherEscuta();
+      return comecarAOuvir();
+    }
     mudarEmocao('triste', false);
     mostrarFala(erro.message, true);
     voltarAoNeutroDepois(4);
@@ -272,7 +289,7 @@ function palavrasDeChamada() {
   return [...lista];
 }
 
-vigia.aoChamar = (resto) => {
+const aoChamarVigia = (resto) => {
   voz.calar();
   if (resto.length > 2) {
     // "Robô, que horas são?" → já responde ao pedido
@@ -284,12 +301,50 @@ vigia.aoChamar = (resto) => {
     setTimeout(() => comecarAOuvir(), 250);
   }
 };
-vigia.aoErro = () => {
+vigiaChrome.aoChamar = vigiaGravado.aoChamar = aoChamarVigia;
+const aoErroVigia = (motivo) => {
   // Recusou antes do primeiro toque? Tenta de novo depois do toque, sem dar bronca.
   if (primeiroToque && !precisaDeToque) { precisaDeToque = true; return; }
+  // O Chrome não conseguiu ouvir (comum no app instalado): passa para o microfone + Whisper
+  if (!usandoGravador && config.modoEscuta !== 'chrome' && ouvidoGravado.suportado && chaveGroq()) {
+    localStorage.setItem(CHAVE_CHROME_FALHOU, '1');
+    escolherEscuta();
+    return;
+  }
   micBloqueadoNoVigia = true;
-  mostrarFala('Para eu te ouvir sem apertar nada, libere o microfone nas permissões do site (cadeado ao lado do endereço).', true);
+  if (motivo === 'sem-chave' || motivo === 'chave-invalida') {
+    mostrarFala('Para eu te ouvir pelo nome aqui no app, preciso de uma chave do Groq (grátis) válida. Coloque na engrenagem ⚙.', true);
+  } else if (usandoGravador) {
+    mostrarFala('Não consegui ligar o microfone. Libere nas permissões do app (Info do app → Permissões → Microfone).', true);
+  } else if (!chaveGroq()) {
+    mostrarFala('O reconhecimento do Chrome não funciona aqui. Coloque uma chave do Groq (grátis) na engrenagem ⚙ que eu escuto de outro jeito.', true);
+  } else {
+    mostrarFala('Para eu te ouvir sem apertar nada, libere o microfone nas permissões do site (cadeado ao lado do endereço).', true);
+  }
 };
+vigiaChrome.aoErro = vigiaGravado.aoErro = aoErroVigia;
+
+const CHAVE_CHROME_FALHOU = 'robo.escutaChromeFalhou';
+const noAppInstalado = () => window.matchMedia('(display-mode: fullscreen)').matches ||
+  window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+/** Decide quem escuta: Chrome ou gravação+Whisper. Auto: gravação no app instalado (ou se o Chrome já falhou). */
+function escolherEscuta() {
+  const modo = config.modoEscuta || 'auto';
+  const temChave = !!chaveGroq();
+  const falhou = localStorage.getItem(CHAVE_CHROME_FALHOU) === '1';
+  const gravar = ouvidoGravado.suportado && (
+    modo === 'gravacao' ||
+    (modo === 'auto' && temChave && (noAppInstalado() || falhou || !ouvidoChrome.suportado)));
+  if (gravar === usandoGravador) return;
+  vigia.parar();
+  if (ouvido.ativo) ouvido.parar();
+  usandoGravador = gravar;
+  ouvido = gravar ? ouvidoGravado : ouvidoChrome;
+  vigia = gravar ? vigiaGravado : vigiaChrome;
+  micBloqueadoNoVigia = false;
+}
+escolherEscuta();
 
 // A cada segundo vê se o vigia deve estar ligado: só quando o robô está parado
 // (senão ele escutaria a própria voz ou brigaria com o 🎤 pelo microfone).
@@ -503,6 +558,7 @@ function abrirPainel(aviso = '') {
   mostrarValoresVoz();
   cfgModoConversa.checked = config.modoConversa;
   cfgChamarPeloNome.checked = config.chamarPeloNome;
+  cfgModoEscuta.value = config.modoEscuta || 'auto';
   cfgCamera.value = config.camera;
   mostrarProvedor();
   if (aviso) {
@@ -553,6 +609,7 @@ document.getElementById('cfgSalvar').addEventListener('click', () => {
   rascunho.vozTom = Number(cfgTom.value);
   rascunho.modoConversa = cfgModoConversa.checked;
   rascunho.chamarPeloNome = cfgChamarPeloNome.checked;
+  rascunho.modoEscuta = cfgModoEscuta.value;
   const trocouCamera = rascunho.camera !== cfgCamera.value;
   rascunho.camera = cfgCamera.value;
   const trocouProvedor = config.provedor !== id;
@@ -561,6 +618,9 @@ document.getElementById('cfgSalvar').addEventListener('click', () => {
     if (trocouProvedor) cerebro.limpar();
     if (!config.falarRespostas) voz.calar();
     aplicarVoz();
+    localStorage.removeItem(CHAVE_CHROME_FALHOU);
+    escolherEscuta();
+    micBloqueadoNoVigia = false;
     if (trocouCamera && camera.ligada) ligarCamera().catch(() => {});
     fecharPainel();
     mudarEmocao('feliz', false);
@@ -640,7 +700,24 @@ document.getElementById('cfgTestar').addEventListener('click', async (ev) => {
   }
 
   // 3) Ouvido
-  escrever(`\nMicrofone (reconhecimento de voz): ${ouvido.suportado ? 'disponível ✔' : 'NÃO disponível neste navegador ✖'}`);
+  escrever(`\nMicrofone (reconhecimento de voz): ${ouvidoChrome.suportado ? 'disponível ✔' : 'NÃO disponível neste navegador ✖'}`);
+  escrever(`Rodando como: ${noAppInstalado() ? 'app instalado' : 'página do navegador'}`);
+  escrever(`Escuta em uso: ${usandoGravador ? 'microfone + Whisper (Groq)' : 'reconhecimento do Chrome'} (modo: ${config.modoEscuta || 'auto'})`);
+  try {
+    const perm = await navigator.permissions.query({ name: 'microphone' });
+    escrever(`Permissão do microfone: ${perm.state === 'granted' ? 'liberada ✔' : perm.state === 'denied' ? 'BLOQUEADA ✖' : 'ainda vai perguntar'}`);
+  } catch (_) { /* este navegador não informa */ }
+  const errosEscuta = [vigiaChrome.ultimoErro && `vigia Chrome: ${vigiaChrome.ultimoErro}`, vigiaGravado.ultimoErro && `vigia Whisper: ${vigiaGravado.ultimoErro}`,
+    ouvidoChrome.ultimoErro && `Chrome: ${ouvidoChrome.ultimoErro}`].filter(Boolean);
+  if (errosEscuta.length) escrever('Últimos erros da escuta: ' + errosEscuta.join(' | '));
+  escrever('Teste de escuta: fale uma frase agora (até 8 segundos)...');
+  vigia.parar();
+  try {
+    const dito = await ouvido.ouvir();
+    escrever(dito ? `Escuta: ouvi "${dito}" ✔` : 'Escuta: ✖ não ouvi nada (ou o microfone não captou)');
+  } catch (e) {
+    escrever(`Escuta: ✖ ${e.message || e}${e.detalhe ? `\n   (${e.detalhe})` : ''}`);
+  }
 
   // 4) Corpo
   escrever(`\nCorpo (ESP32): ${!corpo.suportado ? 'este navegador não tem Bluetooth ✖' : corpo.conectado ? 'conectado ✔' + (distancia !== null ? ` (sensor: ${distancia} mm)` : '') : 'não conectado'}`);

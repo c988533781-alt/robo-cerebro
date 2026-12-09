@@ -138,6 +138,13 @@
       </div>
 
       <label class="marcar"><input id="cfgChamarPeloNome" type="checkbox"> Chamar pelo nome: ele fica escutando e acorda quando você diz "Robô" (sem apertar nada)</label>
+      <label>Como o robô te escuta
+        <select id="cfgModoEscuta">
+          <option value="auto">Automático (recomendado)</option>
+          <option value="gravacao">Microfone + Whisper do Groq (funciona no app instalado; precisa da chave do Groq)</option>
+          <option value="chrome">Reconhecimento do Chrome (só costuma funcionar na página)</option>
+        </select>
+      </label>
       <label class="marcar"><input id="cfgModoConversa" type="checkbox"> Modo conversa (depois de falar, ele já volta a ouvir)</label>
 
       <label>Câmera
@@ -174,13 +181,13 @@
 
   <!-- Ordem importa: olhos → configurações → cérebro → programa principal -->
   <script src="js/olhos.js?v=45"></script>
-  <script src="js/config.js?v=45"></script>
+  <script src="js/config.js?v=47"></script>
   <script src="js/memoria.js?v=45"></script>
   <script src="js/cerebro.js?v=45"></script>
-  <script src="js/voz.js?v=45"></script>
+  <script src="js/voz.js?v=47"></script>
   <script src="js/corpo.js?v=45"></script>
   <script src="js/danca.js?v=45"></script>
   <script src="js/camera.js?v=45"></script>
-  <script src="js/main.js?v=46"></script>
+  <script src="js/main.js?v=47"></script>
 </body>
 </html>
