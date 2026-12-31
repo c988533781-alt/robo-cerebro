@@ -6,8 +6,10 @@
  *
  * Mensagens (texto curto):
  *   celular → ESP32: "emocao:feliz"  "falando:1"  "gesto:sim"  "cabeca:90"  "ping"
+ *                    "andar:50:-5" (0,5 km/h, 5 graus à esquerda)  "parar"
  *   ESP32 → celular: "ola"  "dist:350"  "perto"  "longe"  "botao"  "pong"
  *                    "sd:pronto"  "sd:ausente"  "sd:ok:<arquivo>"  "sd:erro:<motivo>"
+ *                    "estado:<estado>:<modo>:<motivo>"  "bateria:26.4"
  *
  * Arquivos (backup da memória para o cartão SD) vão por outro "canal", em pedacinhos:
  *   "I<nome>"  = começo de um arquivo    "D<pedaço>" = um pedaço    "F<tamanho>" = fim
@@ -120,5 +122,39 @@ class Corpo {
     this._fila = this._fila
       .then(() => this.comando.writeValueWithoutResponse(new TextEncoder().encode(texto)))
       .catch((e) => console.warn('Corpo: não consegui enviar', texto, e));
+  }
+
+  /**
+   * Anda para a frente, só no modo SOZINHO e depois que um adulto segurar o botão do peito por 2 segundos.
+   * kmh: até 1 · graus: -12 (esquerda) a 12 (direita) · segundos: no máximo 10 por pedido.
+   * A ordem é repetida o tempo todo: se o celular travar ou o Bluetooth cair, o corpo para sozinho.
+   */
+  andar(kmh, graus = 0, segundos = 1) {
+    clearInterval(this._andando);
+    const fim = performance.now() + Math.min(Math.max(Number(segundos) || 0, 0), 10) * 1000;
+    const vel = Math.round(Math.min(Math.max(Number(kmh) || 0, 0), 1) * 100);
+    const lado = Math.round(Math.min(Math.max(Number(graus) || 0, -12), 12));
+    let ocupado = false;
+    const mandar = async () => {
+      if (!this.conectado || !this.comando || performance.now() >= fim) { this.parar(); return; }
+      if (ocupado) return;              // não acumula ordens velhas
+      ocupado = true;
+      try { await this._urgente(`andar:${vel}:${lado}`); } catch (_) { /* a próxima vai */ }
+      ocupado = false;
+    };
+    this._andando = setInterval(mandar, 100);
+    mandar();
+  }
+
+  /** Para de andar. Não substitui o botão vermelho PARAR. */
+  parar() {
+    clearInterval(this._andando);
+    this._andando = null;
+    if (this.conectado && this.comando) this._urgente('parar').catch(() => {});
+  }
+
+  /** Vai direto, sem esperar a fila das outras ordens */
+  _urgente(texto) {
+    return this.comando.writeValueWithoutResponse(new TextEncoder().encode(texto));
   }
 }
