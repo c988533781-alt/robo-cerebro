@@ -2,7 +2,7 @@
 
 Cérebro do robô rodando no celular (moto g05), com a IA pela nuvem (Groq grátis ou Claude) e um ESP32 como corpo.
 
-**Etapa atual: 5 — Memória e corpo ESP32 ✅ (falta testar no hardware) · próxima: 6 — Mãos livres + mecânica**
+**Versão 5.0: voz sem apertar botão, funcionamento sem internet, mapa, localizador e mais segurança. Falta testar no moto g05 e no ESP32.**
 
 ## Arquivos
 
@@ -14,6 +14,12 @@ robo-cerebro/
 ├── js/config.js    → guarda nome, chaves e modelos SÓ no aparelho
 ├── js/cerebro.js   → conversa com a IA (Groq ou Claude), com foto quando a câmera está ligada
 ├── js/voz.js       → ouvir (microfone) e falar (voz do celular)
+├── js/ouvido-local.js → escuta o nome do robô dentro do celular
+├── js/offline.js  → o que ele responde sem internet
+├── js/local.js    → GPS, lugares com nome e localizador
+├── js/localizador.js → recados trancados entre o robô e o seu celular
+├── localizar.html → a página que abre no SEU celular para achar o robô
+├── lib/           → peças prontas (motor de voz, mapa, QR), ver lib/LEIAME.md
 ├── js/camera.js    → câmera do celular e foto para a IA
 ├── js/main.js      → programa principal (conversa, toques, tela cheia, configurações)
 └── README.md       → este arquivo
@@ -30,7 +36,7 @@ robo-cerebro/
 - **🎤 Microfone**: toque e fale. Ele mostra o que entendeu, responde e **fala a resposta em voz alta** (os olhos "pulam" enquanto ele fala). Tocar de novo enquanto ele ouve = "terminei de falar".
 - **📷 Câmera**: liga a câmera da frente. Aparece uma miniatura no canto. Com ela ligada, cada mensagem leva uma foto e a IA comenta o que vê.
   Se você perguntar "o que você está vendo?" com a câmera desligada, ele liga sozinho.
-- **Chamar pelo nome** (na engrenagem, ligado por padrão): sem apertar nada, é só dizer **"Robô"** (ou o nome que você deu a ele). Ele acorda e ouve. Dá para falar tudo de uma vez: *"Robô, que horas são?"*. O 🎤 ganha um contorno azul quando ele está de ouvido atento. Ele só escuta quando está parado (não escuta a própria voz) e precisa da tela ligada, internet e microfone liberado. No Android o Chrome pode fazer um "blip" cada vez que reinicia a escuta.
+- **Chamar pelo nome** (ligado por padrão): sem apertar nada, diga **"Robô, que horas são?"**. Ele ouve dentro do próprio celular, sem o "blip" do Chrome. O app precisa estar aberto na tela e com o microfone liberado. Na primeira vez ele baixa 32 MB (use o Wi-Fi). Palavras muito parecidas, como "roubo", podem acordá-lo sem internet. Se der outro nome a ele, "Robô" continua valendo.
 - **Modo conversa** (na engrenagem): depois de responder, ele já volta a ouvir. Diga "tchau" para parar.
 - **Engrenagem ⚙**: nome do robô, quem pensa (Groq ou Claude), chave, modelo, falar em voz alta, modo conversa, câmera da frente/de trás, conversa nova, apagar chave
 
@@ -39,8 +45,39 @@ Na primeira vez, o Chrome pergunta se o site pode usar o **microfone** e a **câ
 Se negou sem querer: toque no **cadeado** ao lado do endereço → **Permissões** → libere microfone e câmera.
 
 ### Privacidade
-- A voz é transformada em texto pelo Chrome (serviço do Google).
+- O robô procura o nome dele dentro do celular. O que não começa com o nome é jogado fora ali mesmo.
+- Quando a frase é para ele (ou depois de tocar no 🎤), aquele pedaço vai para o Groq virar texto, se houver internet e chave. Sem isso, tudo é feito no celular.
+- Na engrenagem dá para voltar a ouvir pelo Chrome. Nesse modo o som vai para o Google.
 - A foto só é tirada quando a câmera está ligada (miniatura no canto) ou quando você pede para ele ver. Ela vai para a IA escolhida (Groq ou Claude) e **não fica guardada** no histórico do robô.
+
+## Sem internet
+
+Depois de abrir o app uma vez com internet, ele abre e ouve sem ela. Sem internet ele diz a hora e o dia, faz contas simples, conta piada, dança, marca lembretes, anota coisas, conta o que lembra e diz onde está. Conversar livremente precisa da internet. As conversas que ficaram sem resumo são resumidas quando ela volta.
+Para ele falar sem internet, o Android precisa ter a voz em português baixada: **Configurações → procure "conversão de texto em voz" → instalar dados de voz → Português (Brasil)**. O 🔧 Testar tudo diz se está pronta.
+
+## Mapa e localizador
+
+- Toque em **🗺**. Salve **Casa** (de preferência ao ar livre). Depois pergunte *"Robô, onde você está?"*.
+- O GPS funciona sem internet. O desenho do mapa precisa dela, mas as partes já vistas ficam guardadas.
+- **Achar o robô de longe:** 🗺 → **Ligar o localizador** → leia o código com a câmera do **seu** celular. A página mostra a posição, pergunta de novo e toca um som no robô.
+- O localizador funciona só com o app do robô aberto e com internet. Para quando o app estiver fechado, deixe ligado também o localizador do Android (**Configurações → Google → Encontrar meu dispositivo**).
+- 🔒 A posição sai trancada (AES-256) pelo serviço gratuito ntfy.sh, que não consegue abri-la, mas vê os horários e o endereço de internet dos celulares. Ela não vai para a IA. O mapa vem do OpenStreetMap, que fica sabendo a região que você está vendo.
+- Perdeu o seu celular, ou alguém viu o código? 🗺 → **Trocar código**. O antigo para de funcionar.
+- Pelo localizador **não dá para dirigir** o robô.
+
+## Segurança
+
+O que o programa faz:
+- O corpo só obedece ao celular cadastrado. Para cadastrar, é preciso ligar o robô segurando o botão do peito (`corpo-esp32/LIGACOES.md`).
+- A página só roda programas deste site e só conversa com os endereços da lista dela.
+- A senha da memória tem pelo menos 8 caracteres. Depois de 5 erros, cada nova tentativa demora mais.
+- Na engrenagem dá para pedir essa senha também para abrir as configurações.
+
+O que depende de você (nenhum sistema é impossível de invadir):
+1. **GitHub com verificação em duas etapas.** Quem entrar na sua conta consegue mudar o programa do robô.
+2. **Bloqueio de tela** no celular do robô, e Android atualizado. As chaves e a memória ficam nele.
+3. **Limite de gastos** na conta da IA, se usar o Claude.
+4. Não mande foto do código QR nem das chaves.
 
 ## Chave da IA
 
@@ -145,11 +182,11 @@ cd ~/robo-cerebro && git pull
 ### Etapa 6 — organização
 
 **6A. Mãos livres (sem encostar no celular)**
-- [x] Chamar pelo nome ("Robô, ...") no celular — feito, versão 4.5
-- [ ] **Testar no moto g05** e anotar o que acontece: acorda de longe? confunde com outras palavras? o "blip" do Chrome incomoda? fica ligado quando a tela apaga?
+- [x] Chamar pelo nome ("Robô, ...") no celular — refeito na versão 5.0, dentro do celular
+- [ ] **Testar no moto g05** e anotar o que acontece: acorda de longe? confunde com outras palavras? gasta muita bateria?
 - [ ] Ajustar o que o teste mostrar (nomes parecidos que ele ouve errado, tempo de espera, avisos na tela)
 - [ ] Quando o celular estiver no corpo: conferir se a voz do motor/servo atrapalha a escuta
-- [ ] *Decisão futura:* microfone no ESP32 com palavra de ativação própria (não depende da tela ligada nem do Chrome). Só vale a pena se o teste do 6A mostrar que o Chrome não aguenta.
+- [ ] *Decisão futura:* microfone no ESP32 com palavra de ativação própria (não depende da tela ligada). Só vale a pena se o teste do 6A mostrar que o celular não aguenta.
 
 **6B. Mecânica** (precisa das suas decisões antes de codar)
 - [ ] Definir o formato do corpo: só cabeça que gira (servo SG90 já previsto) ou também rodas/braços?

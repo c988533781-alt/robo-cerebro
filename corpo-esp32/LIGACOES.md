@@ -138,6 +138,14 @@ sudo usermod -aG dialout $USER
 
 ## Como conectar o celular
 
+**Na primeira vez, cadastre o celular** (faça em casa, sem estranhos por perto):
+
+1. Desligue o robô. Segure o **botão do peito** e ligue. Solte depois que as três luzes piscarem.
+2. A luz azul pisca: o cadastro fica aberto por 2 minutos, ou até o primeiro celular entrar.
+3. Conecte como explicado abaixo. Pronto: os outros celulares não mandam mais nele.
+
+Trocou de celular, ou apagou os dados do app? Cadastre de novo do mesmo jeito. O cadastro novo substitui o antigo.
+
 1. No app do robô, toque na engrenagem ⚙ → **🔗 Conectar o corpo (Bluetooth)**.
 2. Escolha **Robo-Corpo** na lista.
 3. O robô diz que ganhou um corpo.

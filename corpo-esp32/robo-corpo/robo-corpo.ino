@@ -40,6 +40,7 @@
 #include <BLEServer.h>
 #include <BLE2902.h>
 #include <Preferences.h>
+#include <mbedtls/md.h>
 #include <esp_task_wdt.h>
 #include "controle.h"
 
@@ -88,7 +89,22 @@ const int CANAL_SERVO = 0, CANAL_DIR = 2, CANAL_ESQ = 3, CANAL_VOLANTE = 4;
 
 BLECharacteristic *caracEstado = nullptr;
 bool conectado = false;
+
+// 🔒 Só o celular da família manda no corpo.
+// O celular prova que sabe um segredo (guardado aqui e nele) respondendo a um desafio que muda sempre.
+// Para cadastrar um celular: LIGUE o robô segurando o botão do peito. Vale por 2 minutos.
+Preferences guardados;
+volatile bool autenticado = false;
+uint8_t segredo[32];
+bool temSegredo = false;
+char desafio[33] = "";                  // 16 bytes em hexadecimal
+char authPendente[80];                  // mensagem de entrada esperando o loop
+volatile bool temAuth = false;
+unsigned long conectouEm = 0;
+unsigned long cadastroAte = 0;          // 0 = cadastro fechado
+uint16_t idConexao = 0;
 bool estavaConectado = false;
+bool anunciou = false;
 
 // Comandos chegam pelo Bluetooth "em outra linha de execução";
 // guardamos aqui e tratamos com calma dentro do loop().
@@ -139,7 +155,6 @@ volatile uint8_t estadoAgora = robo::BLOQUEADO, motivoAgora = robo::LIGOU;
 volatile bool modoCriancaAgora = true, armadoAgora = false, falhaAgora = false;
 volatile float velocidadeAgora = 0;
 portMUX_TYPE travaControle = portMUX_INITIALIZER_UNLOCKED;
-Preferences guardados;
 
 // Última ordem de andar do celular
 float ordemKmh = 0, ordemGraus = 0;
@@ -167,11 +182,13 @@ volatile bool ledR = false, ledG = false, ledB = false;
 void corLeds(bool r, bool g, bool b) { ledR = r; ledG = g; ledB = b; }
 
 /** Avisos de segurança passam na frente da emoção. Chamada pela tarefa de controle. */
+bool cadastroAberto();
 void acenderLeds(uint32_t agora) {
   bool pisca = (agora / 250) % 2;
   bool r = ledR, g = ledG, b = ledB;
   if (falhaAgora)       { r = pisca; g = b = false; }   // vermelho piscando = relé colado, não usar
   else if (armadoAgora) { g = pisca; r = b = false; }   // verde piscando = pode sair andando sozinho
+  if (!falhaAgora && !armadoAgora && cadastroAberto()) { b = pisca; r = g = false; }   // azul piscando = cadastro
   digitalWrite(PINO_LED_VERMELHO, r);
   digitalWrite(PINO_LED_VERDE, g);
   digitalWrite(PINO_LED_AZUL, b);
@@ -213,11 +230,62 @@ void fazerGesto(const String &g) {
 // ---------------------------------------------------------------------------
 // Enviar uma mensagem para o celular
 // ---------------------------------------------------------------------------
-void avisar(const String &msg) {
-  Serial.println("→ celular: " + msg);
+void enviarCru(const String &msg) {
   if (!conectado || !caracEstado) return;
   caracEstado->setValue((uint8_t *)msg.c_str(), msg.length());
   caracEstado->notify();
+}
+
+/** Só conta as coisas para um celular que já provou quem é */
+void avisar(const String &msg) {
+  Serial.println("→ celular: " + msg);
+  if (autenticado) enviarCru(msg);
+}
+
+// ---------------------------------------------------------------------------
+// 🔒 Conferir quem é o celular
+//   celular → "auth:oi"            corpo → "auth:desafio:<32 hex>" ou "auth:cadastro" ou "auth:fechado"
+//   celular → "auth:resp:<64 hex>" corpo → "auth:ok" ou desconecta     (HMAC-SHA256 do desafio)
+//   celular → "auth:novo:<64 hex>" corpo → "auth:ok"                   (só com o cadastro aberto)
+// ---------------------------------------------------------------------------
+bool lerHex(const char *t, uint8_t *saida, size_t n) {
+  if (strlen(t) != n * 2) return false;
+  for (size_t i = 0; i < n * 2; i++) if (!isxdigit((unsigned char)t[i])) return false;
+  for (size_t i = 0; i < n; i++) {
+    char par[3] = {t[i * 2], t[i * 2 + 1], 0};
+    saida[i] = strtoul(par, NULL, 16);
+  }
+  return true;
+}
+
+bool cadastroAberto() { return cadastroAte != 0 && (long)(cadastroAte - millis()) > 0; }
+
+void tratarAuth(const char *t) {
+  if (strcmp(t, "oi") == 0) {
+    if (cadastroAberto()) { enviarCru("auth:cadastro"); return; }
+    if (!temSegredo) { enviarCru("auth:fechado"); return; }
+    uint8_t sorteio[16];
+    esp_fill_random(sorteio, sizeof(sorteio));
+    for (int i = 0; i < 16; i++) sprintf(desafio + i * 2, "%02x", sorteio[i]);
+    enviarCru(String("auth:desafio:") + desafio);
+  } else if (strncmp(t, "resp:", 5) == 0) {
+    uint8_t veio[32], certo[32];
+    bool ok = temSegredo && desafio[0] && lerHex(t + 5, veio, 32) &&
+              mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), segredo, 32,
+                              (const uint8_t *)desafio, 32, certo) == 0;
+    desafio[0] = 0;                     // cada desafio vale uma vez só
+    uint8_t dif = ok ? 0 : 1;
+    if (ok) for (int i = 0; i < 32; i++) dif |= veio[i] ^ certo[i];
+    if (dif == 0) { autenticado = true; enviarCru("auth:ok"); }
+    else { enviarCru("auth:errado"); delay(1000); BLEDevice::getServer()->disconnect(idConexao); }
+  } else if (strncmp(t, "novo:", 5) == 0 && cadastroAberto() && lerHex(t + 5, segredo, 32)) {
+    guardados.putBytes("segredo", segredo, 32);
+    temSegredo = true;
+    cadastroAte = 0;
+    autenticado = true;
+    Serial.println("Celular cadastrado. Os outros não entram mais.");
+    enviarCru("auth:ok");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -317,13 +385,20 @@ void receberPedaco(const uint8_t *dados, size_t tamanho) {
 
 class QuandoChegaArquivo : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *c) override {
+    if (!autenticado) return;
     receberPedaco(c->getData(), c->getLength());
   }
 };
 
 class QuandoConecta : public BLEServerCallbacks {
-  void onConnect(BLEServer *s) override { conectado = true; }
-  void onDisconnect(BLEServer *s) override { conectado = false; }
+  void onConnect(BLEServer *s) override {
+    autenticado = false;
+    desafio[0] = 0;
+    idConexao = s->getConnId();
+    conectouEm = millis();
+    conectado = true;
+  }
+  void onDisconnect(BLEServer *s) override { autenticado = false; conectado = false; }
 };
 
 /** "andar:50:-5" = 0,5 km/h, 5 graus à esquerda. "parar" = parar. */
@@ -345,6 +420,14 @@ bool ordemDeAndar(const char *t) {
 class QuandoChegaComando : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *c) override {
     auto v = c->getValue();             // funciona nas versões novas e antigas
+    if (strncmp(v.c_str(), "auth:", 5) == 0) {
+      if (temAuth) return;
+      strncpy(authPendente, v.c_str() + 5, sizeof(authPendente) - 1);
+      authPendente[sizeof(authPendente) - 1] = 0;
+      temAuth = true;
+      return;
+    }
+    if (!autenticado) return;              // desconhecido não manda em nada
     if (ordemDeAndar(v.c_str())) return;   // urgente: não espera a fila
     portENTER_CRITICAL(&travaComando);
     strncpy(comandoPendente, v.c_str(), sizeof(comandoPendente) - 1);
@@ -356,6 +439,7 @@ class QuandoChegaComando : public BLECharacteristicCallbacks {
 
 void ligarBluetooth() {
   BLEDevice::init(NOME_BLUETOOTH);
+  BLEDevice::setMTU(247);               // as mensagens de segurança têm até 74 letras
   BLEServer *servidor = BLEDevice::createServer();
   servidor->setCallbacks(new QuandoConecta());
 
@@ -457,7 +541,7 @@ void tarefaControle(void *) {
     e.potMv = analogReadMilliVolts(PINO_POT_DIRECAO);
     e.controleDir = lerControleDirecao();
     e.botaoPeito = digitalRead(PINO_BOTAO) == LOW;
-    e.bluetooth = conectado;
+    e.bluetooth = autenticado;
     // Lê a hora antes do valor; millis() de novo depois, para a conta nunca dar negativa
     if (peitoLeu) { uint32_t em = peitoEm; e.peitoMm = peitoMm; e.peitoIdade = millis() - em; }
     if (chaoLeu)  { uint32_t em = chaoEm;  e.chaoMm = chaoMm;   e.chaoIdade = millis() - em; }
@@ -523,7 +607,7 @@ void contarEstado() {
     avisar(String("estado:") + robo::nomeEstado((robo::Estado)estadoAgora) + ":" +
            (modoCriancaAgora ? "crianca" : "sozinho") + ":" + robo::nomeMotivo((robo::Motivo)motivoAgora));
   }
-  if (conectado && millis() - ultimaBateria > 30000) {
+  if (autenticado && millis() - ultimaBateria > 30000) {
     ultimaBateria = millis();
     portENTER_CRITICAL(&travaControle);
     float v = ultimasEntradas.bateriaV;
@@ -644,6 +728,14 @@ void setup() {
   pinMode(PINO_LED_AZUL, OUTPUT);
   pinMode(PINO_BOTAO, INPUT_PULLUP);
 
+  // Ligou segurando o botão do peito? Abre o cadastro de celular por 2 minutos (luz azul piscando)
+  temSegredo = guardados.getBytesLength("segredo") == 32 && guardados.getBytes("segredo", segredo, 32) == 32;
+  delay(20);
+  if (digitalRead(PINO_BOTAO) == LOW) cadastroAte = millis() + 120000;
+  Serial.println(cadastroAte ? "CADASTRO ABERTO por 2 minutos: conecte o celular agora."
+                 : temSegredo ? "Só o celular cadastrado entra."
+                              : "Nenhum celular cadastrado. Ligue segurando o botão do peito para cadastrar.");
+
   // Teste das luzes: vermelho, verde, azul
   for (int p : {PINO_LED_VERMELHO, PINO_LED_VERDE, PINO_LED_AZUL}) {
     digitalWrite(p, HIGH); delay(200); digitalWrite(p, LOW);
@@ -675,20 +767,31 @@ void setup() {
 // ---------------------------------------------------------------------------
 void loop() {
   // 1) Chegou ou saiu o celular?
-  if (conectado && !estavaConectado) {
+  if (temAuth) { tratarAuth(authPendente); temAuth = false; }
+  if (conectado && !autenticado && millis() - conectouEm > 20000) {
+    Serial.println("Um celular conectou e não provou quem é. Desliguei ele.");
+    conectouEm = millis();
+    BLEDevice::getServer()->disconnect(idConexao);
+  }
+  if (autenticado && !estavaConectado) {
     estavaConectado = true;
-    Serial.println("Celular conectado!");
+    anunciou = false;
+    Serial.println("Celular da família conectado!");
     delay(300);
     avisar("ola");
     if (!temSensor) avisar("sensor:ausente");
     avisar(temSD ? "sd:pronto" : "sd:ausente");
   }
+  if (conectado) anunciou = false;
   if (!conectado && estavaConectado) {
     estavaConectado = false;
     corLeds(0, 0, 0);
     Serial.println("Celular desconectou. Esperando de novo...");
+  }
+  if (!conectado && !anunciou) {
     delay(300);
     BLEDevice::startAdvertising();   // deixa o celular achar de novo
+    anunciou = true;
   }
 
   // 2) Tem ordem nova do celular?

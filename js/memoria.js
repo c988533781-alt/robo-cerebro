@@ -18,7 +18,12 @@
  */
 
 const MEMORIA_CHAVE_ARMAZENAMENTO = 'robo.memoria';
-const MAX_NOTAS_POR_PESSOA = 60;     // quando passar disso, as mais antigas saem
+const MEMORIA_COPIA_ANTERIOR = 'robo.memoria.anterior';   // a última que abriu certo, para emergência
+const CONVERSAS_PENDENTES = 'robo.conversasPendentes';     // conversas que ainda não viraram resumo (sem internet)
+const MAX_NOTAS_POR_PESSOA = 200;    // quando passar disso, as mais antigas saem (menos as primeiras)
+const NOTAS_BASICAS = 8;             // as primeiras (nome, idade, família...) sempre ficam e sempre vão para a IA
+const NOTAS_PARA_IA = 30;            // só as que combinam com o assunto e as mais novas: resposta mais rápida e barata
+const VOLTAS_DA_SENHA = 600000;      // quanto trabalho dá testar cada senha (as antigas usavam 200000)
 const MAX_RESUMOS_POR_PESSOA = 300;  // texto ocupa quase nada: dá para guardar meses de conversa
 const RESUMOS_PARA_IA = 5;           // quantos resumos recentes vão junto na conversa
 const RESUMOS_ACHADOS_NA_BUSCA = 5;  // mais quantos resumos antigos, achados pela busca
@@ -72,21 +77,22 @@ function paraBase64(bytes) {
 const deBase64 = (texto) => Uint8Array.from(atob(texto), (c) => c.charCodeAt(0));
 
 /** Transforma a senha numa chave forte (PBKDF2: demora de propósito, para dificultar adivinhar) */
-async function chaveDaSenha(senha, sal, uso) {
+async function chaveDaSenha(senha, sal, uso, voltas = VOLTAS_DA_SENHA) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey', 'deriveBits']);
-  const params = { name: 'PBKDF2', salt: sal, iterations: 200000, hash: 'SHA-256' };
+  const params = { name: 'PBKDF2', salt: sal, iterations: voltas, hash: 'SHA-256' };
   if (uso === 'conferir') return crypto.subtle.deriveBits(params, base, 256);
   // 'guardar' = a chave pode ser copiada (para o backup automático)
   return crypto.subtle.deriveKey(params, base, { name: 'AES-GCM', length: 256 }, uso === 'guardar', ['encrypt', 'decrypt']);
 }
 
 /** Tranca um texto com uma chave AES. Devolve o pacote no formato do backup. */
-async function trancar(texto, chave, sal) {
+async function trancar(texto, chave, sal, voltas = VOLTAS_DA_SENHA) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const trancado = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, chave, new TextEncoder().encode(texto));
   return JSON.stringify({
     formato: 'robo-memoria-v1',
     criadoEm: new Date().toISOString(),
+    voltas,
     sal: paraBase64(sal),
     iv: paraBase64(iv),
     dados: paraBase64(trancado),
@@ -101,11 +107,28 @@ class Memoria {
 
   // ---------------- Guardar e carregar ----------------
   _carregar() {
+    const abrir = (texto) => {
+      const d = JSON.parse(texto || 'null');
+      return d && Array.isArray(d.pessoas) ? { senha: d.senha || null, chaveBackup: d.chaveBackup || null, pessoas: d.pessoas } : null;
+    };
+    let cru = null;
     try {
-      const d = JSON.parse(localStorage.getItem(MEMORIA_CHAVE_ARMAZENAMENTO) || 'null');
-      if (d && Array.isArray(d.pessoas)) return { senha: d.senha || null, chaveBackup: d.chaveBackup || null, pessoas: d.pessoas };
+      cru = localStorage.getItem(MEMORIA_CHAVE_ARMAZENAMENTO);
+      const d = abrir(cru);
+      if (d) {
+        if (d.pessoas.length) localStorage.setItem(MEMORIA_COPIA_ANTERIOR, cru);
+        return d;
+      }
     } catch (e) {
       console.warn('Não consegui ler a memória:', e);
+    }
+    // Estragou? Guarda a estragada e usa a cópia anterior, em vez de começar do zero por cima dela
+    if (cru) {
+      try {
+        localStorage.setItem('robo.memoria.estragada', cru);
+        const d = abrir(localStorage.getItem(MEMORIA_COPIA_ANTERIOR));
+        if (d) { this.recuperada = true; return d; }
+      } catch (_) { /* começa vazia */ }
     }
     return { senha: null, chaveBackup: null, pessoas: [] };
   }
@@ -116,8 +139,57 @@ class Memoria {
       return true;
     } catch (e) {
       console.warn('Não consegui salvar a memória:', e);
+      if (this.aoFalhar) this.aoFalhar(e);
       return false;
     }
+  }
+
+  /** Quanto a memória ocupa, em KB */
+  get tamanhoKB() { return Math.round(JSON.stringify(this.dados).length / 1024); }
+
+  /** Pede ao Chrome para nunca apagar os dados do robô quando o celular ficar cheio */
+  static async protegerDoSistema() {
+    try { return (await navigator.storage.persisted()) || (await navigator.storage.persist()); } catch (_) { return false; }
+  }
+
+  // ---------------- Conversas esperando resumo (não se perdem sem internet) ----------------
+  _pendentes() {
+    try { const l = JSON.parse(localStorage.getItem(CONVERSAS_PENDENTES) || '[]'); return Array.isArray(l) ? l : []; } catch (_) { return []; }
+  }
+  _guardarPendentes(l) {
+    try { localStorage.setItem(CONVERSAS_PENDENTES, JSON.stringify(l.slice(-20))); } catch (e) { console.warn(e); }
+  }
+  /** Guarda a conversa em andamento. "id" é o mesmo durante a conversa toda. */
+  guardarPendente(id, historico) {
+    if (!this.atual) return;
+    const mensagens = historico.filter((m) => typeof m.content === 'string' && !pareceSensivel(m.content))
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 600) }));
+    const l = this._pendentes().filter((c) => c.id !== id);
+    if (mensagens.length >= 2) l.push({ id, pessoa: this.pessoaAtual, data: new Date().toISOString(), mensagens });
+    this._guardarPendentes(l);
+  }
+  /** resumir(mensagens) devolve o texto, '' (nada a guardar) ou null (falhou: tenta depois) */
+  async resumirPendentes(resumir, menosId = null) {
+    if (this._resumindo) return;
+    this._resumindo = true;
+    try {
+      for (const c of this._pendentes()) {
+        if (c.id === menosId) continue;
+        const texto = this.pessoa(c.pessoa) ? await resumir(c.mensagens) : '';
+        if (texto === null) break;
+        if (texto) this.guardarResumo(texto, c.pessoa, c.data);
+        this._guardarPendentes(this._pendentes().filter((x) => x.id !== c.id));
+      }
+    } finally { this._resumindo = false; }
+  }
+
+  /** Procura nas notas e nas conversas o que combina com a pergunta */
+  buscar(pergunta, quantos = 3) {
+    const p = this.atual;
+    const palavras = palavrasDe(pergunta);
+    if (!p || !palavras.length) return [];
+    return [...p.notas, ...p.resumos].map((x) => ({ x, pontos: pontosDaBusca(palavras, x.texto) })).filter((a) => a.pontos > 0)
+      .sort((a, b) => b.pontos - a.pontos || (a.x.data < b.x.data ? 1 : -1)).slice(0, quantos).map((a) => a.x.texto);
   }
 
   // ---------------- Pessoas ----------------
@@ -165,17 +237,27 @@ class Memoria {
     }
     const igual = (a) => a.toLowerCase() === texto.toLowerCase();
     if (p.notas.some((n) => igual(n.texto))) return false;
-    p.notas.push({ texto, data: new Date().toISOString() });
-    while (p.notas.length > MAX_NOTAS_POR_PESSOA) p.notas.shift();
+    // Quase igual a uma que já existe ("gosta de dinossauro" / "gosta muito de dinossauros")? Fica só a nova.
+    const novas = palavrasDe(texto);
+    const numeros = (t) => (t.match(/\d+/g) || []).join();
+    const parecida = novas.length < 2 ? -1 : p.notas.findIndex((n) => {
+      const velhas = palavrasDe(n.texto);
+      const negou = (t) => /(^|\s)(n[aã]o|nunca|nem)(\s|$)/i.test(t);
+      return velhas.length >= 2 && negou(n.texto) === negou(texto) && numeros(n.texto) === numeros(texto) &&
+        pontosDaBusca(velhas, texto) === velhas.length && novas.length <= velhas.length + 2;
+    });
+    if (parecida >= 0) p.notas[parecida] = { texto, data: new Date().toISOString() };
+    else p.notas.push({ texto, data: new Date().toISOString() });
+    while (p.notas.length > MAX_NOTAS_POR_PESSOA) p.notas.splice(NOTAS_BASICAS, 1);
     return this._salvar();
   }
 
   /** Guarda o resumo de uma conversa (de quem estava falando) */
-  guardarResumo(texto, pessoaId = this.pessoaAtual) {
+  guardarResumo(texto, pessoaId = this.pessoaAtual, data = new Date().toISOString()) {
     const p = this.pessoa(pessoaId);
     texto = (texto || '').replace(/\s+/g, ' ').trim();
     if (!p || !texto || pareceSensivel(texto)) return false;
-    p.resumos.push({ texto: texto.slice(0, 400), data: new Date().toISOString() });
+    p.resumos.push({ texto: texto.slice(0, 400), data });
     while (p.resumos.length > MAX_RESUMOS_POR_PESSOA) p.resumos.shift();
     return this._salvar();
   }
@@ -247,7 +329,7 @@ class Memoria {
     const linhas = [`Quem está falando com você agora: ${p.nome}.`];
     if (p.notas.length) {
       linhas.push(`O que você já sabe sobre ${p.nome}:`);
-      for (const n of p.notas) linhas.push('- ' + n.texto);
+      for (const n of this._notasParaIA(p, pergunta)) linhas.push('- ' + n.texto);
     } else {
       linhas.push(`Você ainda não sabe nada sobre ${p.nome}. Vá conhecendo aos poucos.`);
     }
@@ -286,23 +368,49 @@ class Memoria {
     return linhas.join('\n');
   }
 
+  /** As básicas, as que combinam com a pergunta e as mais novas, na ordem em que foram aprendidas */
+  _notasParaIA(p, pergunta) {
+    if (p.notas.length <= NOTAS_PARA_IA) return p.notas;
+    const palavras = palavrasDe(pergunta);
+    const escolhidas = new Set(p.notas.slice(0, NOTAS_BASICAS));
+    p.notas.map((n) => ({ n, pontos: pontosDaBusca(palavras, n.texto) })).filter((x) => x.pontos > 0)
+      .sort((a, b) => b.pontos - a.pontos).slice(0, 12).forEach((x) => escolhidas.add(x.n));
+    for (let i = p.notas.length - 1; i >= 0 && escolhidas.size < NOTAS_PARA_IA; i--) escolhidas.add(p.notas[i]);
+    return p.notas.filter((n) => escolhidas.has(n));
+  }
+
   // ---------------- Senha ----------------
   get temSenha() { return !!this.dados.senha; }
 
   async definirSenha(senha) {
     const sal = crypto.getRandomValues(new Uint8Array(16));
     const hash = await chaveDaSenha(senha, sal, 'conferir');
-    this.dados.senha = { sal: paraBase64(sal), hash: paraBase64(hash) };
+    this.dados.senha = { sal: paraBase64(sal), hash: paraBase64(hash), voltas: VOLTAS_DA_SENHA };
     await this._prepararChaveBackup(senha);
     return this._salvar();
   }
 
+  /** Quantos segundos falta esperar por ter errado a senha muitas vezes */
+  get segundosDeEspera() {
+    try { return Math.max(0, Math.ceil((JSON.parse(localStorage.getItem('robo.senhaErrada') || '{}').ate - Date.now()) / 1000)) || 0; } catch (_) { return 0; }
+  }
+
   async conferirSenha(senha) {
-    if (!this.dados.senha) return false;
-    const hash = await chaveDaSenha(senha, deBase64(this.dados.senha.sal), 'conferir');
+    if (!this.dados.senha || this.segundosDeEspera) return false;
+    const voltas = this.dados.senha.voltas || 200000;
+    const hash = await chaveDaSenha(senha, deBase64(this.dados.senha.sal), 'conferir', voltas);
     const certa = paraBase64(hash) === this.dados.senha.hash;
-    if (certa && !this.dados.chaveBackup) { await this._prepararChaveBackup(senha); this._salvar(); }
-    return certa;
+    if (!certa) {
+      // Depois de 5 erros, cada novo erro faz esperar o dobro (30 s, 1 min, 2 min... até 1 hora)
+      let vezes = 1;
+      try { vezes = (JSON.parse(localStorage.getItem('robo.senhaErrada') || '{}').vezes || 0) + 1; } catch (_) { /* conta do zero */ }
+      localStorage.setItem('robo.senhaErrada', JSON.stringify({ vezes, ate: vezes >= 5 ? Date.now() + Math.min(30000 * 2 ** (vezes - 5), 3600000) : 0 }));
+      return false;
+    }
+    localStorage.removeItem('robo.senhaErrada');
+    if (voltas < VOLTAS_DA_SENHA) await this.definirSenha(senha);   // troca a proteção antiga pela mais forte
+    else if (!this.dados.chaveBackup) { await this._prepararChaveBackup(senha); this._salvar(); }
+    return true;
   }
 
   /** Calcula a chave do backup automático a partir da senha (uma vez só) */
@@ -310,7 +418,7 @@ class Memoria {
     const sal = crypto.getRandomValues(new Uint8Array(16));
     const chave = await chaveDaSenha(senha, sal, 'guardar');
     const bruta = await crypto.subtle.exportKey('raw', chave);
-    this.dados.chaveBackup = { sal: paraBase64(sal), chave: paraBase64(bruta) };
+    this.dados.chaveBackup = { sal: paraBase64(sal), chave: paraBase64(bruta), voltas: VOLTAS_DA_SENHA };
   }
 
   /** true se já dá para fazer backup sem digitar a senha */
@@ -320,7 +428,7 @@ class Memoria {
   async exportarAutomatico() {
     if (!this.dados.chaveBackup) throw new Error('Abra o painel da memória com a senha uma vez.');
     const chave = await crypto.subtle.importKey('raw', deBase64(this.dados.chaveBackup.chave), 'AES-GCM', false, ['encrypt']);
-    return trancar(JSON.stringify({ pessoas: this.dados.pessoas }), chave, deBase64(this.dados.chaveBackup.sal));
+    return trancar(JSON.stringify({ pessoas: this.dados.pessoas }), chave, deBase64(this.dados.chaveBackup.sal), this.dados.chaveBackup.voltas || 200000);
   }
 
   // ---------------- Cópia de segurança (backup) criptografada ----------------
@@ -338,13 +446,24 @@ class Memoria {
     if (!pacote || pacote.formato !== 'robo-memoria-v1') throw new Error('Esse arquivo não é uma cópia da memória do robô.');
     let aberto;
     try {
-      const chave = await chaveDaSenha(senha, deBase64(pacote.sal), 'trancar');
+      const voltas = Math.min(Math.max(Number(pacote.voltas) || 200000, 1000), 5000000);
+      const chave = await chaveDaSenha(senha, deBase64(pacote.sal), 'trancar', voltas);
       aberto = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deBase64(pacote.iv) }, chave, deBase64(pacote.dados));
     } catch (_) {
       throw new Error('Senha errada para esta cópia.');
     }
     const dados = JSON.parse(new TextDecoder().decode(aberto));
     if (!Array.isArray(dados.pessoas)) throw new Error('A cópia está estragada.');
+    // Só aproveita o que tem o formato certo
+    const itens = (l, max) => (Array.isArray(l) ? l : []).filter((x) => x && typeof x.texto === 'string').slice(-max);
+    dados.pessoas = dados.pessoas.filter((p) => p && typeof p.nome === 'string').slice(0, 50).map((p, i) => ({
+      id: /^p[a-z0-9]{1,20}$/.test(p.id) ? p.id : 'p' + Date.now().toString(36) + i,
+      nome: p.nome.slice(0, 30), emoji: String(p.emoji || '🙂').slice(0, 8),
+      notas: itens(p.notas, MAX_NOTAS_POR_PESSOA).map((n) => ({ texto: n.texto.slice(0, 200), data: String(n.data || '') })),
+      resumos: itens(p.resumos, MAX_RESUMOS_POR_PESSOA).map((n) => ({ texto: n.texto.slice(0, 400), data: String(n.data || '') })),
+      lembretes: itens(p.lembretes, MAX_LEMBRETES_POR_PESSOA).filter((l) => /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/.test(l.quando))
+        .map((l) => ({ quando: l.quando, texto: l.texto.slice(0, 200), feito: !!l.feito })),
+    }));
     this.dados.pessoas = dados.pessoas;
     this.pessoaAtual = null;
     this._salvar();

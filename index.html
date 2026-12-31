@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
+  <!-- 🔒 Só roda programa deste site, e só conversa com os endereços desta lista -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; media-src 'self' blob:; connect-src 'self' https://api.groq.com https://api.anthropic.com https://ntfy.sh; base-uri 'none'; form-action 'none'">
   <!-- Ocupa a tela inteira do celular, sem zoom -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#000000">
@@ -11,7 +13,8 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icones/icone-192.png">
   <link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css?v=45">
+  <link rel="stylesheet" href="lib/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/style.css?v=50">
 </head>
 <body>
   <!-- Área do rosto -->
@@ -35,12 +38,13 @@
 
     <!-- Botão de configurações -->
     <button id="engrenagem" type="button" aria-label="Configurações">⚙</button>
+    <button id="botaoMapa" type="button" aria-label="Mapa e localização">🗺</button>
   </main>
 
   <!-- Barra para digitar -->
   <form id="barra" autocomplete="off">
     <button id="microfone" type="button" class="redondo" aria-label="Falar com o robô">🎤</button>
-    <input id="mensagem" type="text" placeholder="Toque no 🎤 ou digite..." enterkeyhint="send" maxlength="500">
+    <input id="mensagem" type="text" placeholder="Diga &quot;Robô, ...&quot; ou digite" enterkeyhint="send" maxlength="500">
     <button id="botaoCamera" type="button" class="redondo" aria-label="Ligar a câmera">📷</button>
     <button id="enviar" type="submit">Enviar</button>
   </form>
@@ -51,6 +55,48 @@
       <h2>Quem está falando?</h2>
       <div id="listaEscolha" class="grade-pessoas"></div>
     </div>
+  </div>
+
+  <!-- Mapa -->
+  <div id="painelMapa" class="sobreposicao" hidden>
+    <div class="caixa">
+      <h2>🗺 Onde o robô está</h2>
+      <div id="mapa"></div>
+      <p id="mapaStatus" class="aviso"></p>
+      <form id="mapaSalvar" class="linha-mapa">
+        <input id="mapaNome" maxlength="30" placeholder="Nome deste lugar (ex.: Casa)" aria-label="Nome deste lugar">
+        <button class="pequeno" type="submit">Salvar</button>
+      </form>
+      <ul id="mapaLugares"></ul>
+      <div class="botoes"><button id="mapaCentro" type="button">🎯 Centralizar</button></div>
+
+      <h3>Achar o robô de longe</h3>
+      <p class="aviso">Você vê a posição dele no seu celular. Ela viaja trancada e só abre com o código abaixo. Funciona com este app aberto e com internet.</p>
+      <div class="botoes"><button id="locLigar" type="button" class="principal"></button></div>
+      <p id="locStatus" class="aviso"></p>
+      <div id="locCodigo" hidden>
+        <div id="locQR"></div>
+        <p class="aviso">Leia com a câmera do SEU celular. ⚠ Não mande foto deste código: quem tem o código vê onde o robô está.</p>
+      </div>
+      <div class="botoes">
+        <button id="locMostrar" type="button">Mostrar código</button>
+        <button id="locTrocar" type="button" class="perigo">Trocar código</button>
+      </div>
+      <div class="botoes"><button id="mapaFechar" type="button" class="principal">Fechar</button></div>
+    </div>
+  </div>
+
+  <!-- Pedir a senha -->
+  <div id="painelSenha" class="sobreposicao" hidden>
+    <form id="senForm" class="caixa">
+      <h2>🔒 Senha</h2>
+      <p id="senTexto" class="aviso"></p>
+      <input id="senCampo" type="password" autocomplete="off" aria-label="Senha">
+      <div class="botoes">
+        <button type="submit" class="principal">Entrar</button>
+        <button id="senCancelar" type="button">Cancelar</button>
+      </div>
+    </form>
   </div>
 
   <!-- Painel da memória (protegido por senha) -->
@@ -138,6 +184,12 @@
       </div>
 
       <label class="marcar"><input id="cfgChamarPeloNome" type="checkbox"> Chamar pelo nome: ele fica escutando e acorda quando você diz "Robô" (sem apertar nada)</label>
+      <label>Como ele ouve
+        <select id="cfgModoEscuta">
+          <option value="local">Dentro do celular (recomendado, funciona sem internet)</option>
+          <option value="chrome">Pelo Chrome (o som vai para o Google)</option>
+        </select>
+      </label>
       <label class="marcar"><input id="cfgModoConversa" type="checkbox"> Modo conversa (depois de falar, ele já volta a ouvir)</label>
 
       <label>Câmera
@@ -146,6 +198,8 @@
           <option value="environment">De trás</option>
         </select>
       </label>
+
+      <label class="marcar"><input id="cfgTrancar" type="checkbox"> 🔒 Pedir a senha da memória para abrir as configurações</label>
 
       <div class="botoes">
         <button id="cfgMemoria" type="button">🧠 Família e memória</button>
@@ -168,19 +222,26 @@
         <button id="cfgTestar" type="button" class="principal">🔧 Testar tudo</button>
       </div>
       <pre id="cfgRelatorio" hidden></pre>
-      <p class="aviso versao">Versão 4.6 (08/12)</p>
+      <p class="aviso versao">Versão 5.0 (31/12)</p>
     </div>
   </div>
 
   <!-- Ordem importa: olhos → configurações → cérebro → programa principal -->
-  <script src="js/olhos.js?v=45"></script>
-  <script src="js/config.js?v=45"></script>
-  <script src="js/memoria.js?v=45"></script>
-  <script src="js/cerebro.js?v=45"></script>
-  <script src="js/voz.js?v=45"></script>
-  <script src="js/corpo.js?v=46"></script>
-  <script src="js/danca.js?v=45"></script>
-  <script src="js/camera.js?v=45"></script>
-  <script src="js/main.js?v=46"></script>
+  <script src="js/olhos.js?v=50"></script>
+  <script src="js/config.js?v=50"></script>
+  <script src="js/memoria.js?v=50"></script>
+  <script src="js/cerebro.js?v=50"></script>
+  <script src="js/voz.js?v=50"></script>
+  <script src="js/ouvido-local.js?v=50"></script>
+  <script src="js/offline.js?v=50"></script>
+  <script src="js/localizador.js?v=50"></script>
+  <script src="js/local.js?v=50"></script>
+  <script src="lib/leaflet/leaflet.js"></script>
+  <script src="lib/qrcode.js"></script>
+  <script src="js/mapa.js?v=50"></script>
+  <script src="js/corpo.js?v=50"></script>
+  <script src="js/danca.js?v=50"></script>
+  <script src="js/camera.js?v=50"></script>
+  <script src="js/main.js?v=50"></script>
 </body>
 </html>

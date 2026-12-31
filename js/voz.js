@@ -222,7 +222,9 @@ class Voz {
   }
 
   _escolherVoz() {
-    const vozes = speechSynthesis.getVoices();
+    const todas = speechSynthesis.getVoices();
+    // Sem internet, só servem as vozes que moram no celular
+    const vozes = !navigator.onLine && todas.some((v) => v.localService && /^pt/i.test(v.lang)) ? todas.filter((v) => v.localService) : todas;
     this.voz =
       (this.nomePreferido && vozes.find((v) => v.name === this.nomePreferido)) ||
       vozes.find((v) => /pt[-_]BR/i.test(v.lang)) ||
@@ -250,7 +252,8 @@ class Voz {
     const vozes = speechSynthesis.getVoices();
     this._escolherVoz();
     const pt = vozes.filter((v) => /^pt/i.test(v.lang)).length;
-    return `${vozes.length} vozes no aparelho, ${pt} em português` +
+    const semNet = vozes.some((v) => /^pt/i.test(v.lang) && v.localService);
+    return `${vozes.length} vozes no aparelho, ${pt} em português, ${semNet ? 'fala sem internet ✔' : 'nenhuma funciona sem internet'}` +
       (this.voz ? ` (usando: ${this.voz.name})` : ' (usando a voz padrão)');
   }
 
@@ -265,6 +268,7 @@ class Voz {
 
       const u = new SpeechSynthesisUtterance(texto);
       u.lang = 'pt-BR';
+      this._escolherVoz();        // a internet pode ter caído ou voltado
       if (this.voz) u.voice = this.voz;
       u.rate = this.velocidade;   // velocidade
       u.pitch = this.tom;         // tom: mais alto = voz mais fininha, jeitinho de robozinho

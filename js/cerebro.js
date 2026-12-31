@@ -77,14 +77,14 @@ class Cerebro {
 
   /**
    * Pede para a IA um resumo curtinho da conversa atual (para a memória de longo prazo).
-   * Devolve '' se não tiver o que resumir ou se der erro.
+   * Devolve '' se não tiver o que resumir, ou null se der erro (aí dá para tentar depois).
    */
-  async resumir() {
-    if (this.historico.length < 2) return '';
+  async resumir(historico = this.historico) {
+    if (historico.length < 2) return '';
     const cfg = this.obterConfig();
     const chave = cfg.chaves[cfg.provedor];
-    if (!chave) return '';
-    const conversa = this.historico
+    if (!chave || !navigator.onLine) return null;
+    const conversa = historico
       .map((m) => (m.role === 'user' ? 'Pessoa: ' : 'Robô: ') + m.content.replace(/\[lembrar:[^\]]*\]/gi, ''))
       .join('\n');
     const pedido = [
@@ -106,7 +106,7 @@ class Cerebro {
           },
           body: JSON.stringify({ model: cfg.modelos.claude || MODELOS_CLAUDE[0].id, max_tokens: 200, messages: mensagens }),
         });
-        if (!r.ok) return '';
+        if (!r.ok) return null;
         const d = await r.json();
         return (d.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').replace(/\[[^\]]*\]/g, '').trim();
       }
@@ -115,12 +115,12 @@ class Cerebro {
         headers: { 'content-type': 'application/json', authorization: `Bearer ${chave}` },
         body: JSON.stringify({ model: cfg.modelos.groq || MODELOS_GROQ_PREFERIDOS[0], max_tokens: 200, temperature: 0.3, messages: mensagens }),
       });
-      if (!r.ok) return '';
+      if (!r.ok) return null;
       const d = await r.json();
       return (d.choices?.[0]?.message?.content || '').replace(/\[[^\]]*\]/g, '').trim();
     } catch (e) {
       console.warn('Não consegui resumir a conversa:', e);
-      return '';
+      return null;
     }
   }
 
@@ -289,7 +289,7 @@ async function listarModelosGroq(chave) {
 /** fetch com mensagem amigável quando não tem internet */
 async function buscar(url, opcoes) {
   try {
-    return await fetch(url, opcoes);
+    return await fetch(url, { signal: AbortSignal.timeout(30000), ...opcoes });
   } catch (e) {
     throw new ErroRobo('sem-internet', 'Não consegui falar com a IA. Confira a internet.');
   }

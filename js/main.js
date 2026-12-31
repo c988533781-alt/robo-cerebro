@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 // Guarda os últimos erros do programa (aparecem no "Testar tudo")
 // ---------------------------------------------------------------------------
-const VERSAO = '4.3 (07/12)';
+const VERSAO = '5.0 (31/12)';
 const errosRecentes = [];
 function anotarErro(texto) {
   errosRecentes.push(new Date().toLocaleTimeString('pt-BR') + ' — ' + texto);
@@ -49,6 +49,9 @@ const cfgFalar = document.getElementById('cfgFalar');
 const cfgModoConversa = document.getElementById('cfgModoConversa');
 const cfgChamarPeloNome = document.getElementById('cfgChamarPeloNome');
 const cfgCamera = document.getElementById('cfgCamera');
+const cfgModoEscuta = document.getElementById('cfgModoEscuta');
+const cfgTrancar = document.getElementById('cfgTrancar');
+const botaoMapa = document.getElementById('botaoMapa');
 
 // ---------------------------------------------------------------------------
 // Olhos e cérebro
@@ -65,8 +68,12 @@ olhos.setFalando = (ligado) => { _setFalando(ligado); corpo.enviar('falando', li
 let config = carregarConfig();
 const memoria = new Memoria();
 const cerebro = new Cerebro(() => config, (pergunta) => [memoria.paraIA(pergunta), corpoParaIA()].filter(Boolean).join('\n\n'));
-const ouvido = new Ouvido();
-const vigia = new Vigia();
+const transcritorChave = () => config.chaves.groq;
+const escuta = new EscutaLocal();
+const transcritor = new Transcritor(escuta, transcritorChave);
+let ouvido, vigia;           // quem ouve o 🎤 e quem espera o nome
+let usandoLocal = false;
+const local = new Local();
 const voz = new Voz();
 const aplicarVoz = () => voz.configurar({ nome: config.vozNome, velocidade: config.vozVelocidade, tom: config.vozTom });
 aplicarVoz();
@@ -128,6 +135,7 @@ function atualizarBotoes() {
   botaoMic.classList.toggle('vigiando', vigia.ativo);
   botaoCamera.classList.toggle('ativo', camera.ligada);
   previa.hidden = !camera.ligada;
+  botaoMapa.classList.toggle('ativo', local.localizadorLigado);   // 📍 aceso = a posição pode ser vista de longe
 }
 
 /**
@@ -138,16 +146,27 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
   texto = texto.trim();
   if (!texto || ocupado) return;
 
-  if (!config.chaves[config.provedor]) {
-    mostrarFala('Primeiro coloque a chave da IA na engrenagem ⚙', true);
-    abrirPainel('Falta a chave de quem pensa pelo robô. Cole a chave e toque em Salvar.');
-    return;
-  }
-
   ocupado = true;
   atualizarBotoes();
   clearTimeout(timerVoltarNeutro);
   voz.calar();
+
+  // Lugar e mapa são sempre respondidos aqui dentro. Sem internet ou sem chave, o resto também.
+  const temChave = !!config.chaves[config.provedor];
+  let r1 = null;
+  try { r1 = await responderSozinho(texto, navigator.onLine && temChave); } catch (e) { anotarErro('Sem internet: ' + e.message); }
+  if (r1 && !(r1.naoSei && navigator.onLine && !temChave)) {
+    ocupado = false;
+    await dizerSozinho(r1, texto, veioDaVoz);
+    return;
+  }
+  if (!temChave) {
+    ocupado = false;
+    atualizarBotoes();
+    mostrarFala('Primeiro coloque a chave da IA na engrenagem ⚙', true);
+    abrirPainel('Falta a chave de quem pensa pelo robô. Cole a chave e toque em Salvar.');
+    return;
+  }
 
   // Enquanto espera a resposta: cara de quem está pensando
   mudarEmocao('pensando', false);
@@ -155,6 +174,7 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
 
   let resposta = null;
   let vaiDancar = false;
+  let caiuInternet = false;
   try {
     // Se pediu para ver e a câmera está desligada, liga agora
     if (!camera.ligada && PEDIU_PARA_VER.test(texto)) {
@@ -173,7 +193,8 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
     }
     let marcouLembrete = false;
     for (const l of r.lembretes) if (memoria.adicionarLembrete(l.quando, l.texto)) marcouLembrete = true;
-    if (memoria.atual) { mensagensDesdeResumo++; agendarResumo(); }
+    memoria.guardarPendente(conversaId, cerebro.historico);   // já fica no celular, mesmo se o app fechar
+    agendarResumo();
     for (const g of r.gestos) {
       if (g === 'danca') vaiDancar = true;     // a dança vem depois de falar
       else corpo.enviar('gesto', g);
@@ -185,6 +206,7 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
     else if (anotou) mostrarLegenda('🧠 guardei na memória');
   } catch (erro) {
     console.warn(erro);
+    caiuInternet = erro.codigo === 'sem-internet';
     anotarErro('Conversa: ' + (erro.message || erro) + (erro.detalhe ? ` (${erro.detalhe})` : ''));
     mudarEmocao('triste', false);
     mostrarFala(erro.message || 'Deu algum problema.', true);
@@ -197,6 +219,12 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
     atualizarBotoes();
   }
 
+  // O Wi-Fi está ligado mas sem internet: responde com o que sabe sozinho
+  if (caiuInternet) {
+    const r2 = await responderSozinho(texto, false).catch(() => null);
+    if (r2) await dizerSozinho(r2, texto, veioDaVoz);
+    return;
+  }
   if (!resposta) return;
 
   // Fala a resposta em voz alta, com os olhos "pulando" no ritmo
@@ -208,8 +236,29 @@ async function enviarMensagem(texto, { veioDaVoz = false } = {}) {
   }
   if (vaiDancar) await dancar();
   voltarAoNeutroDepois(6);
+  continuarConversa(texto, veioDaVoz);
+}
 
-  // Modo conversa: se você falou com ele, ele já volta a ouvir
+const responderSozinho = (texto, online) => respostaLocal(texto, { nome: config.nome, memoria, local, online });
+
+/** Mostra e fala uma resposta que não veio da IA */
+async function dizerSozinho(r, texto, veioDaVoz) {
+  olhos.olharLivremente();
+  mudarEmocao(r.emocao, false);
+  mostrarFala(r.texto);
+  atualizarBotoes();
+  if (r.acao === 'mapa') abrirMapa();
+  if (r.acao === 'fechar-mapa') fecharMapa();
+  if (config.falarRespostas && voz.suportado) {
+    await voz.falar(r.texto, { aoComecar: () => olhos.setFalando(true), aoTerminar: () => olhos.setFalando(false) });
+  }
+  if (r.acao === 'dancar') await dancar();
+  voltarAoNeutroDepois(6);
+  continuarConversa(texto, veioDaVoz);
+}
+
+/** Modo conversa: se você falou com ele, ele já volta a ouvir */
+function continuarConversa(texto, veioDaVoz) {
   const despediu = /(?<!\p{L})(tchau|at[eé] (logo|mais|amanh[aã])|boa noite|pode parar|chega)(?!\p{L})/iu.test(texto);
   if (config.modoConversa && veioDaVoz && !despediu && !ocupado) {
     setTimeout(() => comecarAOuvir(), 300);
@@ -223,6 +272,7 @@ async function comecarAOuvir() {
   // Tocar de novo enquanto ele ouve = "terminei de falar"
   if (ouvido.ativo) { ouvido.parar(); return; }
   if (ocupado) return;
+  vigia.parar();
   if (!ouvido.suportado) {
     mostrarFala('Este navegador não consegue ouvir. Use o Chrome no celular.', true);
     return;
@@ -272,7 +322,19 @@ function palavrasDeChamada() {
   return [...lista];
 }
 
-vigia.aoChamar = (resto) => {
+/** Escolhe quem ouve: o motor de dentro do celular ou o serviço do Chrome */
+function escolherEscuta(forcarChrome = false) {
+  vigia?.parar();
+  usandoLocal = !forcarChrome && config.modoEscuta !== 'chrome' && escuta.suportado;
+  ouvido = usandoLocal ? new OuvidoLocal(escuta, transcritor) : new Ouvido();
+  vigia = usandoLocal ? new VigiaLocal(escuta, transcritor) : new Vigia();
+  if (!usandoLocal && escuta._stream) escuta.fechar();
+  vigia.aoChamar = foiChamado;
+  vigia.aoErro = erroDoVigia;
+  micBloqueadoNoVigia = false;
+}
+
+function foiChamado(resto) {
   voz.calar();
   if (resto.length > 2) {
     // "Robô, que horas são?" → já responde ao pedido
@@ -283,22 +345,49 @@ vigia.aoChamar = (resto) => {
     // Só chamou: fica ouvindo o pedido
     setTimeout(() => comecarAOuvir(), 250);
   }
-};
-vigia.aoErro = () => {
+}
+
+let falhasDoMotor = 0;
+function erroDoVigia(codigo) {
+  if (codigo === 'precisa-toque') { precisaDeToque = true; dica.classList.remove('oculta'); return; }
+  if (codigo === 'mic') return;                    // outro app está usando: tenta de novo sozinho
+  if (codigo === 'motor') {
+    anotarErro('Escuta: ' + escuta.ultimoErro);
+    if (++falhasDoMotor < 3) return;               // pode ser só a internet caindo durante o download
+    if (new Ouvido().suportado && navigator.onLine) {
+      escolherEscuta(true);
+      mostrarFala('Não consegui ligar meus ouvidos novos. Vou usar os do Chrome por enquanto.', true);
+    }
+    return;
+  }
   // Recusou antes do primeiro toque? Tenta de novo depois do toque, sem dar bronca.
   if (primeiroToque && !precisaDeToque) { precisaDeToque = true; return; }
   micBloqueadoNoVigia = true;
-  mostrarFala('Para eu te ouvir sem apertar nada, libere o microfone nas permissões do site (cadeado ao lado do endereço).', true);
-};
+  mostrarFala('Para eu te ouvir sem apertar nada, libere o microfone nas permissões do site (cadeado ao lado do endereço) ou em Info do app → Permissões.', true);
+}
+escolherEscuta();
+// Voltou para o app depois de mexer nas permissões? Tenta de novo.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { micBloqueadoNoVigia = false; return; }
+  vigia.parar();
+  ouvido.parar();
+  escuta.fechar();   // 🔒 app escondido = microfone desligado
+});
 
+let avisouDownload = false;
 // A cada segundo vê se o vigia deve estar ligado: só quando o robô está parado
 // (senão ele escutaria a própria voz ou brigaria com o 🎤 pelo microfone).
 setInterval(() => {
   const deve = config.chamarPeloNome && vigia.suportado && !micBloqueadoNoVigia && !(precisaDeToque && primeiroToque) &&
     !ouvido.ativo && !ocupado && !voz.falando && !dancando &&
-    painel.hidden && painelMemoria.hidden && escolha.hidden && document.visibilityState === 'visible';
+    painel.hidden && painelMemoria.hidden && painelSenha.hidden && escolha.hidden && document.visibilityState === 'visible';
   if (deve) {
-    vigia.palavras = palavrasDeChamada();
+    vigia.palavras = usandoLocal ? [config.nome] : palavrasDeChamada();
+    if (usandoLocal && !escuta.pronta && !avisouDownload) {
+      avisouDownload = true;
+      mostrarFala('Preparando meus ouvidos... Na primeira vez são 32 MB, só uma vez.');
+      escuta.carregar().then(() => mostrarFala('Pronto! É só me chamar: "Robô, ..."'), () => {});
+    }
     vigia.iniciar();
   } else if (vigia.querer || vigia.ativo) {
     vigia.parar();
@@ -491,8 +580,9 @@ function guardarCamposNoRascunho() {
 }
 
 /** aviso = motivo de ter aberto o painel sozinho (por exemplo, a chave deu erro) */
-function abrirPainel(aviso = '') {
+async function abrirPainel(aviso = '') {
   if (typeof aviso !== 'string') aviso = '';   // quando vem do clique na engrenagem
+  if (config.trancarConfig && !(await pedirSenha('Digite a senha da memória para abrir as configurações.'))) return;
   rascunho = structuredClone(config);
   cfgNome.value = config.nome;
   cfgProvedor.value = config.provedor;
@@ -504,6 +594,8 @@ function abrirPainel(aviso = '') {
   cfgModoConversa.checked = config.modoConversa;
   cfgChamarPeloNome.checked = config.chamarPeloNome;
   cfgCamera.value = config.camera;
+  cfgModoEscuta.value = config.modoEscuta;
+  cfgTrancar.checked = config.trancarConfig;
   mostrarProvedor();
   if (aviso) {
     pedidoTesteClaude++;   // não deixa o teste automático apagar o aviso
@@ -544,7 +636,13 @@ document.getElementById('cfgSalvar').addEventListener('click', () => {
     cfgStatus.textContent = `⚠ A chave deveria começar com "${prefixo}". Confira se copiou certo.`;
     return;
   }
+  if (cfgTrancar.checked && !memoria.temSenha) {
+    cfgStatus.textContent = '⚠ Para trancar, primeiro crie a senha em 🧠 Família e memória.';
+    return;
+  }
   guardarCamposNoRascunho();
+  rascunho.modoEscuta = cfgModoEscuta.value;
+  rascunho.trancarConfig = cfgTrancar.checked;
   rascunho.nome = cfgNome.value.trim() || CONFIG_PADRAO.nome;
   rascunho.provedor = id;
   rascunho.falarRespostas = cfgFalar.checked;
@@ -561,6 +659,8 @@ document.getElementById('cfgSalvar').addEventListener('click', () => {
     if (trocouProvedor) cerebro.limpar();
     if (!config.falarRespostas) voz.calar();
     aplicarVoz();
+    falhasDoMotor = 0;
+    escolherEscuta();
     if (trocouCamera && camera.ligada) ligarCamera().catch(() => {});
     fecharPainel();
     mudarEmocao('feliz', false);
@@ -640,7 +740,33 @@ document.getElementById('cfgTestar').addEventListener('click', async (ev) => {
   }
 
   // 3) Ouvido
-  escrever(`\nMicrofone (reconhecimento de voz): ${ouvido.suportado ? 'disponível ✔' : 'NÃO disponível neste navegador ✖'}`);
+  escrever(`\nEscuta: ${usandoLocal ? 'dentro do celular' : 'pelo Chrome'}${ouvido.suportado ? '' : ' — NÃO disponível neste navegador ✖'}`);
+  if (usandoLocal) {
+    try {
+      escrever('Ligando o motor de voz... (na primeira vez baixa 32 MB)');
+      await escuta.carregar();
+      await escuta.abrir();
+      escuta.definirNomes([config.nome]);
+      escrever('Motor e microfone: ligados ✔');
+      escrever(`Agora diga: "${config.nome}, que horas são?"`);
+      const f = await new Promise((ok) => escuta.atender(ok, { aoSilencio: (ms) => { if (ms > 8000) ok(null); } }));
+      const inicio = performance.now();
+      if (!f) escrever('✖ Não ouvi nenhum som. O microfone pode estar tampado ou em uso.');
+      else {
+        escrever(`O celular entendeu: "${f.texto || '(nada)'}" ${depoisDoNome(f.texto, escuta.nomes) !== null ? '— ouvi meu nome ✔' : '— não ouvi meu nome ✖'}`);
+        const t = await transcritor.entender(f, escuta.nomes);
+        escrever(`Frase completa (${{ whisper: 'Whisper', comando: 'comando conhecido', ditado: 'ditado sem internet' }[t.origem]}, ${((performance.now() - inicio) / 1000).toFixed(1)}s): "${t.texto}"`);
+      }
+    } catch (e) { escrever('✖ ' + (e.message || e)); } finally { escuta.atender(null); }
+  }
+  escrever(`Precisa apertar 🎤? ${cfgChamarPeloNome.checked ? 'não, é só chamar ✔' : 'sim ("Chamar pelo nome" está desligado)'}`);
+
+  // 3b) GPS
+  try {
+    const p = await local.onde();
+    escrever(`\nGPS: ✔ precisão de ${Math.round(p.precisao)} m`);
+  } catch (e) { escrever('\nGPS: ✖ ' + e.message); }
+  escrever(`Localizador: ${local.localizadorLigado ? 'ligado' : 'desligado'}`);
 
   // 4) Corpo
   escrever(`\nCorpo (ESP32): ${!corpo.suportado ? 'este navegador não tem Bluetooth ✖' : corpo.conectado ? 'conectado ✔' + (distancia !== null ? ` (sensor: ${distancia} mm)` : '') : 'não conectado'}`);
@@ -649,6 +775,8 @@ document.getElementById('cfgTestar').addEventListener('click', async (ev) => {
 
   // 5) Memória
   escrever(`\nMemória: ${memoria.pessoas.length} pessoa(s) cadastrada(s)${memoria.temSenha ? ', com senha ✔' : ', sem senha ainda'}`);
+  escrever(`Tamanho: ${memoria.tamanhoKB} KB · protegida contra limpeza do Android: ${await Memoria.protegerDoSistema() ? 'sim ✔' : 'ainda não (instale o app na tela inicial)'}`);
+  if (memoria.recuperada) escrever('⚠ A memória estava estragada e voltei a cópia anterior.');
   escrever(`Falando agora: ${memoria.atual ? memoria.atual.nome : 'visitante (sem memória)'}`);
 
   // 6) Erros que aconteceram antes
@@ -659,8 +787,8 @@ document.getElementById('cfgTestar').addEventListener('click', async (ev) => {
 });
 
 document.getElementById('cfgNovaConversa').addEventListener('click', async () => {
-  await resumirConversa();
   cerebro.limpar();
+  resumirConversa();
   cfgStatus.textContent = 'Conversa apagada. O robô começou do zero.';
 });
 
@@ -673,31 +801,31 @@ const escolha = document.getElementById('escolha');
 const listaEscolha = document.getElementById('listaEscolha');
 
 const MINUTOS_PARA_RESUMIR = 5;   // depois de 5 minutos sem conversa, ele guarda um resumo
-let mensagensDesdeResumo = 0;
+let conversaId = Date.now();
 let timerResumo = null;
 
 /** Pede um resumo da conversa e guarda na memória de quem estava falando */
 async function resumirConversa() {
   clearTimeout(timerResumo);
-  const quem = memoria.pessoaAtual;
-  if (!quem || mensagensDesdeResumo === 0) return;
-  mensagensDesdeResumo = 0;
-  const texto = await cerebro.resumir();
-  if (texto) memoria.guardarResumo(texto, quem);
+  conversaId = Date.now();       // o que foi falado já está guardado; daqui para a frente é outra conversa
+  await resumirPendentes();
 }
+
+/** Resume o que ficou guardado, inclusive conversas de quando não tinha internet */
+const resumirPendentes = () => memoria.resumirPendentes((mensagens) => cerebro.resumir(mensagens), conversaId);
+window.addEventListener('online', () => setTimeout(resumirPendentes, 5000));
+setTimeout(resumirPendentes, 8000);
+Memoria.protegerDoSistema();
+memoria.aoFalhar = () => mostrarFala('Não consegui guardar na memória. O celular pode estar sem espaço.', true);
+if (memoria.recuperada) setTimeout(() => mostrarFala('Minha memória tinha estragado, mas recuperei a cópia anterior.'), 1500);
 
 function agendarResumo() {
   clearTimeout(timerResumo);
   timerResumo = setTimeout(async () => {
-    await resumirConversa();
     cerebro.limpar();   // a próxima conversa começa nova (mas com a memória)
+    await resumirConversa();
   }, MINUTOS_PARA_RESUMIR * 60 * 1000);
 }
-
-// Se o app for fechado ou minimizado, tenta guardar o resumo antes
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') resumirConversa();
-});
 
 function atualizarBotaoPessoa() {
   botaoPessoa.hidden = memoria.pessoas.length === 0;
@@ -728,8 +856,8 @@ function abrirEscolha() {
 async function trocarPessoa(id) {
   escolha.hidden = true;
   if (id === memoria.pessoaAtual) return;
-  await resumirConversa();   // guarda a conversa de quem estava antes
   cerebro.limpar();
+  resumirConversa();         // guarda a conversa de quem estava antes, sem fazer ninguém esperar
   memoria.escolher(id);
   atualizarBotaoPessoa();
   const p = memoria.atual;
@@ -815,11 +943,11 @@ memEntrar.addEventListener('click', async () => {
   memEntrar.disabled = true;
   try {
     if (!memoria.temSenha) {
-      if (senha.length < 4) { memTextoSenha.textContent = '⚠ Use pelo menos 4 caracteres.'; return; }
+      if (senha.length < 8) { memTextoSenha.textContent = '⚠ Use pelo menos 8 caracteres. Três palavras juntas é fácil de lembrar.'; return; }
       if (senha !== memSenha2.value) { memTextoSenha.textContent = '⚠ As duas senhas não estão iguais.'; return; }
       await memoria.definirSenha(senha);
     } else if (!(await memoria.conferirSenha(senha))) {
-      memTextoSenha.textContent = '⚠ Senha errada.';
+      memTextoSenha.textContent = avisoSenhaErrada();
       memSenha.value = '';
       return;
     }
@@ -832,6 +960,30 @@ memEntrar.addEventListener('click', async () => {
     memEntrar.disabled = false;
   }
 });
+
+const avisoSenhaErrada = () => (memoria.segundosDeEspera ? `⚠ Muitas tentativas. Espere ${memoria.segundosDeEspera} segundos.` : '⚠ Senha errada.');
+
+// ---------------- Pedir a senha para abrir outra tela ----------------
+const painelSenha = document.getElementById('painelSenha');
+const senTexto = document.getElementById('senTexto');
+const senCampo = document.getElementById('senCampo');
+let fimDaSenha = null;
+
+/** Devolve true se a pessoa acertou a senha (ou se ainda não existe senha) */
+function pedirSenha(motivo) {
+  if (!memoria.temSenha) return Promise.resolve(true);
+  fimDaSenha?.(false);
+  senTexto.textContent = motivo;
+  senCampo.value = '';
+  painelSenha.hidden = false;
+  return new Promise((ok) => { fimDaSenha = (certa) => { painelSenha.hidden = true; senCampo.value = ''; fimDaSenha = null; ok(certa); }; });
+}
+document.getElementById('senForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (await memoria.conferirSenha(senCampo.value)) fimDaSenha?.(true);
+  else { senTexto.textContent = avisoSenhaErrada(); senCampo.value = ''; }
+});
+document.getElementById('senCancelar').addEventListener('click', () => fimDaSenha?.(false));
 
 /** Cria um item de lista com um ✖ para apagar */
 function itemApagavel(texto, aoApagar) {
@@ -1168,12 +1320,130 @@ cfgCorpo.addEventListener('click', async () => {
   try {
     cfgStatus.textContent = 'Procurando o corpo...';
     await corpo.conectar();
-    cfgStatus.textContent = 'Corpo conectado ✔';
+    cfgStatus.textContent = corpo.avisoSeguranca ? '⚠ ' + corpo.avisoSeguranca : 'Corpo conectado ✔ 🔒';
   } catch (e) {
     // Fechar a lista sem escolher nada também cai aqui
     cfgStatus.textContent = /cancel/i.test(e.message) ? '' : '⚠ ' + (e.message || 'Não consegui conectar.');
   }
 });
+
+// ---------------------------------------------------------------------------
+// 🗺 Mapa, lugares e localizador
+// ---------------------------------------------------------------------------
+const painelMapa = document.getElementById('painelMapa');
+const mapaStatus = document.getElementById('mapaStatus');
+const mapaLugares = document.getElementById('mapaLugares');
+const locLigar = document.getElementById('locLigar');
+const locStatus = document.getElementById('locStatus');
+const locCodigo = document.getElementById('locCodigo');
+let mapa = null;             // { mapa, camadaRobo, camadaLugares }
+let mapaSeguir = true;
+
+function desenharMapa(p) {
+  if (painelMapa.hidden) return;
+  if (!p) { mapaStatus.textContent = '⚠ ' + (local.erro || 'Sem sinal do GPS.'); return; }
+  mapaStatus.textContent = `Precisão: ${Math.round(p.precisao)} m · ${new Date(p.em).toLocaleTimeString('pt-BR')}${navigator.onLine ? '' : ' · sem internet: só aparece o mapa já visto'}`;
+  mapa.camadaRobo.clearLayers();
+  L.circle([p.lat, p.lon], { radius: p.precisao, color: '#0a7d8c', weight: 1 }).addTo(mapa.camadaRobo);
+  L.marker([p.lat, p.lon], { icon: iconeDoMapa('🤖') }).addTo(mapa.camadaRobo);
+  if (mapaSeguir) mapa.mapa.setView([p.lat, p.lon], Math.max(mapa.mapa.getZoom(), 16));
+}
+
+function desenharLugares() {
+  mapa.camadaLugares.clearLayers();
+  mapaLugares.replaceChildren();
+  for (const l of local.lugares) {
+    const nome = document.createElement('b');
+    nome.textContent = l.nome;                     // como texto, nunca como HTML
+    L.marker([l.lat, l.lon], { icon: iconeDoMapa('🏠') }).bindPopup(nome).addTo(mapa.camadaLugares);
+    mapaLugares.appendChild(itemApagavel('📌 ' + l.nome, () => { local.apagarLugar(l.nome); desenharLugares(); }));
+  }
+}
+
+function abrirMapa() {
+  painelMapa.hidden = false;
+  mapaSeguir = true;
+  locCodigo.hidden = true;
+  if (!mapa) {
+    mapa = criarMapa('mapa');
+    mapa.mapa.on('dragstart', () => { mapaSeguir = false; });
+  }
+  mapa.mapa.invalidateSize();
+  mapaStatus.textContent = 'Procurando o sinal do GPS...';
+  desenharLugares();
+  atualizarLocalizador();
+  if (local.ultima) desenharMapa(local.ultima);
+  local.usar('mapa');
+}
+
+function fecharMapa() {
+  painelMapa.hidden = true;
+  locCodigo.hidden = true;
+  document.getElementById('locQR').replaceChildren();
+  local.largar('mapa');
+}
+
+function atualizarLocalizador(texto) {
+  locLigar.textContent = local.localizadorLigado ? '📍 Desligar o localizador' : '📍 Ligar o localizador';
+  locStatus.textContent = texto || (local.localizadorLigado ? 'Localizador ligado.' : 'Desligado: a posição não sai deste celular.');
+  document.getElementById('locMostrar').hidden = document.getElementById('locTrocar').hidden = !local.localizadorLigado;
+  atualizarBotoes();
+}
+
+function mostrarCodigo() {
+  const qr = qrcode(0, 'M');
+  qr.addData(local.link);
+  qr.make();
+  const img = document.createElement('img');
+  img.src = qr.createDataURL(6, 12);
+  img.alt = 'Código QR para ver onde o robô está';
+  document.getElementById('locQR').replaceChildren(img);
+  locCodigo.hidden = false;
+  locCodigo.scrollIntoView({ block: 'center' });
+}
+
+local.aoMudar = desenharMapa;
+local.aoLocalizador = (t) => { atualizarLocalizador(t); if (t.startsWith('⚠')) anotarErro('Localizador: ' + t); };
+local.aoTocarSom = async () => {
+  mudarEmocao('surpreso', false);
+  mostrarFala('Estou aqui!');
+  for (let i = 0; i < 4; i++) { tocarMusiquinha(); await new Promise((r) => setTimeout(r, 4500)); }
+  voltarAoNeutroDepois(2);
+};
+
+botaoMapa.addEventListener('click', abrirMapa);
+document.getElementById('mapaFechar').addEventListener('click', fecharMapa);
+document.getElementById('mapaCentro').addEventListener('click', () => { mapaSeguir = true; if (local.ultima) desenharMapa(local.ultima); });
+document.getElementById('mapaSalvar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const campo = document.getElementById('mapaNome');
+  try {
+    mapaStatus.textContent = 'Pegando a posição...';
+    await local.salvarLugar(campo.value);
+    mapaStatus.textContent = `✔ ${campo.value.trim()} salvo.`;
+    campo.value = '';
+    desenharLugares();
+  } catch (erro) { mapaStatus.textContent = '⚠ ' + erro.message; }
+});
+locLigar.addEventListener('click', async () => {
+  if (!(await pedirSenha('Digite a senha da memória para mexer no localizador.'))) return;
+  if (local.localizadorLigado) { local.desligarLocalizador(); locCodigo.hidden = true; atualizarLocalizador(); return; }
+  try {
+    await local.ligarLocalizador();
+    atualizarLocalizador('Localizador ligado. Agora leia o código com o SEU celular.');
+    mostrarCodigo();
+  } catch (e) { atualizarLocalizador('⚠ ' + e.message); }
+});
+document.getElementById('locMostrar').addEventListener('click', async () => {
+  if (await pedirSenha('Quem lê o código consegue ver onde o robô está. Digite a senha da memória.')) mostrarCodigo();
+});
+document.getElementById('locTrocar').addEventListener('click', async () => {
+  if (!(await pedirSenha('Digite a senha da memória para trocar o código.'))) return;
+  await local.trocarSegredo();
+  mostrarCodigo();
+  atualizarLocalizador('Código novo. Os celulares que usavam o antigo não veem mais o robô.');
+});
+if (local.localizadorLigado) local.ligarLocalizador().catch((e) => anotarErro('Localizador: ' + e.message));
 
 // ---------------------------------------------------------------------------
 // Tela cheia + tela sempre ligada (só funciona depois de um toque do usuário)
@@ -1215,7 +1485,9 @@ document.addEventListener('pointerdown', async () => {
   primeiroToque = false;
   dica.classList.add('oculta');
   // Se tem família cadastrada, pergunta quem está falando (depois do toque terminar)
-  if (memoria.pessoas.length && !memoria.atual) setTimeout(abrirEscolha, 400);
+  if (memoria.pessoas.length && !memoria.atual) setTimeout(() => {
+    if (painel.hidden && painelMapa.hidden && painelSenha.hidden && painelMemoria.hidden) abrirEscolha();
+  }, 400);
   await entrarTelaCheia();
   await manterTelaLigada();
 }, { capture: true });
@@ -1359,7 +1631,7 @@ window.robo = {
 
 // Se ainda não tem chave, avisa logo de cara
 if (!config.chaves[config.provedor]) {
-  setTimeout(() => mostrarFala('Oi! Toque na engrenagem ⚙ para colocar a chave da IA.'), 800);
+  setTimeout(() => mostrarFala('Oi! Toque na engrenagem ⚙ para colocar a chave da IA. Sem ela eu só sei o básico.'), 800);
 }
 
 // ---------------------------------------------------------------------------

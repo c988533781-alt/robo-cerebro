@@ -1,0 +1,15 @@
+html, body { margin: 0; height: 100%; background: #0b1418; color: #e8fdff; font-family: system-ui, sans-serif; }
+body { display: flex; flex-direction: column; height: 100dvh; }
+#mapa { flex: 1; min-height: 200px; background: #12262b; isolation: isolate; }
+#painel { padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
+h1 { font-size: 20px; margin: 0 0 6px; color: #5ff3ff; }
+p { margin: 6px 0; font-size: 15px; line-height: 1.4; }
+#detalhe, #rota { color: #9fc5ca; font-size: 14px; }
+a { color: #5ff3ff; }
+.botoes { display: flex; gap: 10px; margin: 12px 0; }
+button { flex: 1; min-height: 48px; border-radius: 10px; border: 1px solid #5ff3ff55; background: transparent; color: #e8fdff; font-size: 16px; }
+button.principal { background: #5ff3ff; color: #002a30; font-weight: 600; border: none; }
+button.discreto { width: 100%; border: none; color: #ffb3b3; font-size: 14px; min-height: 44px; }
+button:disabled { opacity: 0.5; }
+.icone-mapa { font-size: 30px; line-height: 32px; text-align: center; }
+[hidden] { display: none; }

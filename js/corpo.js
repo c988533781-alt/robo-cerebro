@@ -56,11 +56,51 @@ class Corpo {
     await estado.startNotifications();
     estado.addEventListener('characteristicvaluechanged', (e) => {
       const texto = new TextDecoder().decode(e.target.value);
+      if (texto.startsWith('auth:')) { this._respostaAuth?.(texto.slice(5)); return; }
       if (this.aoReceber) this.aoReceber(texto);
     });
+    await this._provarQuemSou();
     this.conectado = true;
     this._ultimo = {};
     if (this.aoMudar) this.aoMudar(true);
+  }
+
+  // ---------------- 🔒 Provar ao corpo que este é o celular da família ----------------
+  _perguntarAuth(texto, ms = 4000) {
+    return new Promise((ok) => {
+      const timer = setTimeout(() => ok(null), ms);
+      this._respostaAuth = (r) => { clearTimeout(timer); ok(r); };
+      this.comando.writeValueWithResponse(new TextEncoder().encode('auth:' + texto)).catch(() => { clearTimeout(timer); ok(null); });
+    });
+  }
+
+  async _provarQuemSou() {
+    const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const deHex = (t) => Uint8Array.from(t.match(/../g), (x) => parseInt(x, 16));
+    const recusar = (texto) => { this.desconectar(); throw new Error(texto); };
+    this.avisoSeguranca = '';
+    const r = await this._perguntarAuth('oi');
+    let segredo = localStorage.getItem('robo.segredoCorpo');
+    if (r === null) {
+      // Programa antigo, sem proteção. Se este celular já tinha um corpo protegido, desconfia.
+      if (segredo) recusar('Este corpo não provou que é o seu. Não conectei.');
+      this.avisoSeguranca = 'O corpo está com o programa antigo, sem proteção. Grave o novo.';
+      return;
+    }
+    if (r === 'fechado') recusar('Nenhum celular cadastrado neste corpo. Desligue o robô, ligue segurando o botão do peito e conecte de novo.');
+    if (r === 'cadastro') {
+      segredo = hex(crypto.getRandomValues(new Uint8Array(32)));
+      if (await this._perguntarAuth('novo:' + segredo) !== 'ok') recusar('O cadastro não deu certo. Tente de novo.');
+      localStorage.setItem('robo.segredoCorpo', segredo);
+      return;
+    }
+    if (r.startsWith('desafio:')) {
+      if (!segredo) recusar('Este celular não está cadastrado neste corpo. Para cadastrar, ligue o robô segurando o botão do peito.');
+      const chave = await crypto.subtle.importKey('raw', deHex(segredo), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const prova = await crypto.subtle.sign('HMAC', chave, new TextEncoder().encode(r.slice(8)));
+      if (await this._perguntarAuth('resp:' + hex(prova)) === 'ok') return;
+    }
+    recusar('O corpo não aceitou este celular. Cadastre de novo: ligue o robô segurando o botão do peito.');
   }
 
   /** Se a conexão cair (ESP32 desligou ou ficou longe), tenta voltar sozinho */
@@ -71,6 +111,7 @@ class Corpo {
     if (this._desligadoDePropósito) return;
     for (let tentativa = 1; tentativa <= 5; tentativa++) {
       await new Promise((r) => setTimeout(r, 2000 * tentativa));
+      if (this.conectado) return;
       try {
         await this._ligar();
         return;

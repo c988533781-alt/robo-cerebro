@@ -38,6 +38,8 @@ const CONFIG_PADRAO = {
   vozVelocidade: 1.05,     // 0.5 (devagar) até 2 (rápido)
   vozTom: 1.3,             // 0 (grossa) até 2 (fininha)
   chamarPeloNome: true,    // fica escutando o nome do robô ("Robô, ...") sem apertar nada
+  modoEscuta: 'local',     // 'local' = ouve dentro do celular | 'chrome' = usa o serviço do Google
+  trancarConfig: false,    // pede a senha da memória para abrir as configurações
   modoConversa: false,     // depois de falar, já volta a ouvir sozinho
   camera: 'user',          // 'user' = câmera da frente | 'environment' = de trás
 };

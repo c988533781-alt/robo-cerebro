@@ -371,6 +371,24 @@ body {
 
 .sobreposicao [hidden] { display: none !important; }
 
+/* ---------- Mapa ---------- */
+#botaoMapa {
+  position: absolute; top: 62px; right: 10px; width: 44px; height: 44px; padding: 0;
+  border: none; border-radius: 50%; background: #ffffff14; font-size: 22px; line-height: 44px;
+}
+#botaoMapa.ativo { box-shadow: 0 0 0 2px #5ff3ff; }
+#painelSenha { z-index: 13; }
+#mapa { height: 44dvh; min-height: 200px; border-radius: 10px; background: #12262b; isolation: isolate; }
+.icone-mapa { font-size: 28px; line-height: 32px; text-align: center; }
+.linha-mapa { display: flex; gap: 8px; margin-top: 10px; }
+.linha-mapa input { margin: 0; flex: 1; min-width: 0; }
+.sobreposicao .linha-mapa button { flex: 0 0 auto; }
+#mapaLugares { list-style: none; padding: 0; margin: 8px 0; }
+#mapaLugares li { display: flex; gap: 8px; padding: 6px 0; font-size: 15px; color: #d8fbff; }
+#mapaLugares li span { flex: 1; }
+#mapaLugares li button { border: none; background: transparent; color: #ffb3b3; font-size: 16px; }
+#locQR img { display: block; margin: 10px auto; width: min(70vw, 280px); image-rendering: pixelated; border-radius: 8px; }
+
 /* ---------- Dança: o rosto pula e balança no ritmo (0,4 s por passo) ---------- */
 #rosto.dancando { animation: dancinha 0.8s ease-in-out infinite; }
 @keyframes dancinha {

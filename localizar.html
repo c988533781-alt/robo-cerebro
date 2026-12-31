@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src https://ntfy.sh; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1418">
+  <meta name="robots" content="noindex">
+  <title>Onde está o robô?</title>
+  <link rel="icon" href="icones/icone-192.png">
+  <link rel="stylesheet" href="lib/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/localizar.css?v=50">
+</head>
+<body>
+  <!-- Esta página é para o SEU celular. Quem fica no robô é o index.html. -->
+  <div id="mapa"></div>
+  <section id="painel">
+    <h1>Onde está o robô?</h1>
+    <p id="estado" role="status">Abrindo...</p>
+    <p id="detalhe"></p>
+    <div class="botoes">
+      <button id="pedir" type="button" class="principal">📍 Perguntar agora</button>
+      <button id="som" type="button">🔔 Tocar som</button>
+    </div>
+    <p id="rota" hidden><a id="linkRota" target="_blank" rel="noopener noreferrer">Traçar rota no Google Maps</a> (mostra a posição ao Google)</p>
+    <button id="esquecer" type="button" class="discreto">Esquecer este robô neste celular</button>
+  </section>
+  <script src="lib/leaflet/leaflet.js"></script>
+  <script src="js/localizador.js?v=50"></script>
+  <script src="js/mapa.js?v=50"></script>
+  <script src="js/localizar.js?v=50"></script>
+</body>
+</html>
